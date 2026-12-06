@@ -46,6 +46,15 @@ Use private Git commits frequently and leave time to push sources before the dea
 
 ## Pause, resume or change scope
 
+If the user explicitly requests an earlier stop, use that cutoff and stop the workers; do not treat it as mathematical stagnation. Save a buildable checkpoint where possible and record its build status and next steps. Publish the pause before allowing another worker to start. Neither this action nor a shorter pilot changes the default seven-hour authorization or restarts any clock.
+
+```sh
+python3 "$TOOL/scripts/project.py" --project "$PROJECT" pause \
+  --decision "$PAUSE_MESSAGE_REF" --reason "$REASON"
+```
+
+Record and deliver the progress report before renewal. Resume only with a new explicit authorization, never the pause request itself. Use the verified host stop path for running Cloud tasks; changing the ledger alone does not cancel a native task.
+
 At the deadline stop mathematics in every session, confirm which tasks have stopped, consolidate checkpoints and report. A one-shot wake-up performs reconciliation and reporting only. Processing a wake-up or starting another session never authorizes more proof work. Estimate overall progress from the work accomplished and remaining effort, for example “22% → 36% (+14 percentage points); the tightness lemma now compiles.” Include the specific reason if new evidence lowered the estimate. Persist and send the report even if the user is offline.
 
 ```sh
