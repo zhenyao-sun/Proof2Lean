@@ -114,6 +114,17 @@ class CloudTests(unittest.TestCase):
         with patch.object(project, "now", return_value=future), self.assertRaisesRegex(ValueError, "cycle"):
             cloud.check(worker, self.args(task))
 
+    def test_owner_pause_blocks_a_queued_worker_at_the_remote_guard(self):
+        task = self.packet()
+        worker = self.old_worker()
+        state = project.read_state(self.root)
+        project.amend(state, argparse.Namespace(action="pause", decision="owner-pause",
+                                                 reason="End the pilot early"), project.now())
+        project.write_state(self.root, state)
+        self.publish("owner pause")
+        with self.assertRaisesRegex(project.ProjectError, r"\(paused\)"):
+            cloud.check(worker, self.args(task))
+
     def test_wrong_checkout_and_rebound_environment(self):
         task = self.packet()
         worker = self.old_worker()

@@ -192,19 +192,31 @@ def amend(state, args, at):
         require_running(state, at)
         current["pause"] = {"kind": "stalled", "at": timestamp(at), "reason": args.reason}
         return
+    if args.action == "pause":
+        require_running(state, at)
+        current["pause"] = {"kind": "paused", "at": timestamp(at),
+                            "decision": args.decision, "reason": args.reason}
+        return
     if args.action == "report":
-        if view["status"] not in {"stalled", "awaiting_authorization"}:
+        if view["status"] not in {"paused", "stalled", "awaiting_authorization"}:
             raise ProjectError("cycle reports are recorded at a pause")
         current["report"] = {"at": timestamp(at), "start_percent": current["start_percent"],
                              "end_percent": args.percent,
                              "delta_percentage_points": round(args.percent - current["start_percent"], 6),
                              "summary": args.summary}
         return
-    if view["status"] not in {"stalled", "awaiting_authorization"}:
+    if view["status"] not in {"paused", "stalled", "awaiting_authorization"}:
         raise ProjectError("resume requires a paused project")
     if view["status"] == "awaiting_authorization" and current["report"] is None:
         raise ProjectError("record and send the seven-hour progress report before requesting renewal")
-    if args.authorization in {item["authorization"] for item in state["cycles"]}:
+    if view["status"] == "paused" and current["report"] is None:
+        raise ProjectError("record and send the user-requested pause report before requesting renewal")
+    previous_decisions = {item["authorization"] for item in state["cycles"]}
+    previous_decisions.update(
+        item["pause"]["decision"] for item in state["cycles"]
+        if item["pause"] and item["pause"]["kind"] == "paused"
+    )
+    if args.authorization in previous_decisions:
         raise ProjectError("each renewal requires a fresh user authorization reference")
     baseline = current["report"]["end_percent"] if current["report"] else current["start_percent"]
     state["cycles"].append(cycle(current["number"] + 1, args.authorization, at, baseline))
@@ -338,6 +350,9 @@ def parser():
     resume.add_argument("--authorization", type=nonempty, required=True, help="fresh explicit user decision reference")
     stall = actions.add_parser("stall")
     stall.add_argument("--reason", type=nonempty, required=True)
+    pause = actions.add_parser("pause", help="record an explicit user-requested early stop")
+    pause.add_argument("--decision", type=nonempty, required=True, help="user's pause request reference")
+    pause.add_argument("--reason", type=nonempty, required=True, help="why the user asked to stop")
     targets = actions.add_parser("targets", help="record the user's current complete target list")
     selection = targets.add_mutually_exclusive_group(required=True)
     selection.add_argument("--target", action="append", type=nonempty)
