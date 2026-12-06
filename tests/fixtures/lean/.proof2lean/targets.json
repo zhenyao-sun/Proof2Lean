@@ -1,0 +1,7 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "targets": [
+    { "id": "add_zero", "declaration": "Demo.add_zero" }
+  ]
+}

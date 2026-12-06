@@ -1,0 +1,52 @@
+name: Check and release Proof2Lean
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the fixture's official Lean release and upstream input parser
+        run: |
+          set -eu
+          release=$(sed 's#^leanprover/lean4:v##' tests/fixtures/lean/lean-toolchain)
+          curl --fail --location --retry 3 "https://releases.lean-lang.org/lean4/v${release}/lean-${release}-linux.tar.zst" -o "$RUNNER_TEMP/lean.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/lean.tar.zst"
+          echo "$RUNNER_TEMP/lean-${release}-linux/bin" >> "$GITHUB_PATH"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/zhenyao-sun/Proof2Game/e1eef9c6937963a39fbbdc6a9aea8523ff46b121/skills/proof2game/scripts/manuscript.py" -o "$RUNNER_TEMP/manuscript.py"
+          echo "PROOF2GAME_TEST_PARSER=$RUNNER_TEMP/manuscript.py" >> "$GITHUB_ENV"
+      - name: Run coordinator, intake and real Lean tests on synthetic fixtures
+        env:
+          PROOF2LEAN_TEST_EXTERNAL_ISOLATION: "1"
+        run: python3 -m unittest discover -s tests -v
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'zhenyao-sun/Proof2Lean'
+    needs: test
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish this version once, after verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(cat VERSION)
+          case "$version" in *[!0-9.]*|'') exit 1;; esac
+          if gh release view "v$version" >/dev/null 2>&1; then exit 0; fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Proof2Lean v$version" --notes-file RELEASE_NOTES.md
