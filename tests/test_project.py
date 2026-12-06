@@ -64,6 +64,30 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(changed["deadline"], p.timestamp(self.t + p.PERIOD))
         self.assertEqual(self.cmd(later, "resume", "--authorization", "message-3")["targets"], ["new"])
 
+    def test_owner_pause_preserves_deadline_scope_and_requires_report_and_fresh_renewal(self):
+        at = self.t + dt.timedelta(minutes=30)
+        with self.assertRaises(SystemExit):
+            self.cmd(at, "pause", "--reason", "Short pilot")
+        paused = self.cmd(at, "pause", "--decision", "pause-message", "--reason", "Short pilot")
+        self.assertEqual(paused["status"], "paused")
+        self.assertEqual(paused["pause"]["decision"], "pause-message")
+        self.assertEqual(paused["pause"]["reason"], "Short pilot")
+        self.assertEqual(paused["deadline"], p.timestamp(self.t + p.PERIOD))
+        self.assertEqual(paused["targets"], ["main"])
+        self.assertEqual(paused["remaining_seconds"], 0)
+        with self.assertRaises(p.ProjectError):
+            self.cmd(at, "guard")
+        with self.assertRaises(p.ProjectError):
+            self.cmd(at, "resume", "--authorization", "new-request")
+        self.cmd(at, "report", "--percent", "3", "--summary", "Saved a checked foundation.")
+        for old in ("message-1", "pause-message"):
+            with self.assertRaises(p.ProjectError):
+                self.cmd(at, "resume", "--authorization", old)
+        resumed = self.cmd(at, "resume", "--authorization", "new-request")
+        self.assertEqual(resumed["cycle"], 2)
+        self.assertEqual(resumed["remaining_seconds"], 7 * 3600)
+        self.assertEqual(p.read_state(self.repo)["cycles"][-1]["start_percent"], 3)
+
     def test_clear_does_not_certify_empty_scope_or_renew_a_lease(self):
         cleared = self.cmd(self.t, "targets", "--clear", "--decision", "user removed all")
         self.assertEqual(cleared["status"], "no_targets")
