@@ -22,7 +22,7 @@ These requirements record the user's decisions in the founding interview. They g
 
 - Dot is the default manager and user-facing entry point. The user may inspect or intervene directly in any Codex session. Incorporate user decisions conveyed through either route.
 - Dot arranges the mathematics project repository and asks the user to create the corresponding Codex Cloud environment in advance if needed. Dot selects and launches Codex Cloud sessions to perform the formalization. Codex Cloud and GitHub are the supported execution and collaboration model.
-- Dot autonomously chooses models, reasoning effort, parallelism, resource allocation, proof organization and recovery methods. Persist enough information on GitHub for another authorized cloud session or account to resume.
+- Every Codex session launched for a Proof2Lean project defaults to Sol 6.2 with Medium reasoning effort, including intake, formalization and independent review. Dot may choose a different model or reasoning effort without another approval when it judges the change clearly necessary. This default does not set Dot's own model. Dot autonomously chooses parallelism, resource allocation, proof organization and recovery methods. Persist enough information on GitHub for another authorized cloud session or account to resume.
 - A Dot may coordinate several projects, and projects may be managed with different Dots as the user wishes and their platform permits. Keep project scopes, progress and authorization periods independent.
 
 ## Seven-hour authorization and reporting
