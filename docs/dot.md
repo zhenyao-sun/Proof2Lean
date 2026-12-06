@@ -18,6 +18,8 @@ For other verified handoffs follow the documented alternative in docs/proof2game
 
 ## Launch and supervise cloud tasks
 
+For every Proof2Lean project session, including intake, formalization and independent review, explicitly select `gpt-6.2-sol` with `medium` reasoning in the Codex host. Do not rely on an environment's saved default or on model names in the task prompt. Dot may choose a different setting when it judges the change clearly necessary; record that exception in the private coordination note. This rule does not change Dot's own model or require restarting active sessions.
+
 Set the cycle deadline from the ledger. Arrange a one-off Dot wake-up for that deadline before dispatching asynchronous work and verify the wake-up was accepted. Configure a stop path for each live cloud task, using a host deadline, native cancellation with the supervisor awake, or individually supervised processes. Check that the host can actually fulfill the pause and notify the user. If a required capability is unavailable, persist progress and report the specific blocker. Pausing Dot alone may leave separate cloud tasks running. [OpenAI cloud task behavior](https://help.openai.com/en/articles/20001545-using-codex-cloud) · [OpenAI guidance on active tasks](https://help.openai.com/en/articles/20001641-pricing-and-billing-for-dots-in-chatgpt-enterprise)
 
 After confirming the environment's project repository in the native host, bind its identifier in the private project. Commit and push the binding. Store each assignment in a tracked private project file and push it before dispatch.
@@ -26,7 +28,7 @@ After confirming the environment's project repository in the native host, bind i
 python3 "$TOOL/scripts/cloud.py" bind --project "$PROJECT" --environment "$ENV_ID"
 ```
 
-Dot can launch a native Codex task in the published environment. Generate its assignment with the command below and send the resulting prompt to that environment. When authenticated Codex CLI submission is available the same entry point also supports `dispatch` with `--supervision-ref` pointing to the active deadline supervisor. Record each returned task ID and private checkpoint reference. Reconcile ambiguous submission results against the host task list before retrying. Dot chooses how many workers are worthwhile. Use separate workspaces for separable work and verify the integrated result in a workspace large enough for the final build. [OpenAI Dot setup](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+Dot can launch a native Codex task in the published environment. Generate its assignment with the command below and send the resulting prompt to that environment. The `dispatch` CLI wrapper takes `--supervision-ref` for the active deadline supervisor but does not set the remote model or reasoning effort. Use it only when the launcher independently guarantees the selected settings; otherwise open the native task with explicit model and reasoning controls. Record each returned task ID and private checkpoint reference. Reconcile ambiguous submission results against the host task list before retrying. Dot chooses how many workers are worthwhile. Use separate workspaces for separable work and verify the integrated result in a workspace large enough for the final build. [OpenAI Dot setup](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
 
 ```sh
 python3 "$TOOL/scripts/cloud.py" packet --project "$PROJECT" \
