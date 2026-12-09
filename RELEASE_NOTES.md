@@ -1,3 +1,3 @@
-Proof2Lean v0.1.1 adds an explicit user-requested early pause, separate from mathematical stagnation. A paused project blocks work and queued workers, retains its scope and seven-hour ledger deadline, and can only resume after reporting progress and receiving a fresh authorization. The default for project Codex sessions is Sol 6.2 Medium, with a Dot override when clearly necessary.
+Proof2Lean v0.2.0 separates the Dot skill from the Codex work contract and makes Dot the sole independent cloud-session dispatcher. Dot follows projects through verified delivery or an explicit user stop. The project ledger no longer imposes a seven-hour lease, and recording a mathematical blocker does not pause work. Cloud execution interruptions are handled as recovery, not project pauses.
 
-No changes to the seven-hour limit, private input handling, or final Lean acceptance requirements.
+Proof2Game remains the named upstream until its planned Idea2Proof rename; compatible verified input and existing provenance checks are unchanged. This version uses a new ledger schema for new projects; existing pinned projects are not automatically migrated or resumed.

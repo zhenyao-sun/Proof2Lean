@@ -77,6 +77,9 @@ class CloudTests(unittest.TestCase):
     def test_packet_contains_only_assignment_reference_and_actual_binding(self):
         task = self.packet()
         self.assertEqual(task["environment"], self.env)
+        self.assertNotIn("deadline", task)
+        self.assertIn("docs/codex-contract.md", task["prompt"])
+        self.assertIn("Do not launch independent Codex Cloud sessions", task["prompt"])
         self.assertNotIn("secret exceptional points", task["prompt"])
         self.assertNotIn("private-theorem-name", task["prompt"])
         self.assertNotIn(task["repository"], task["prompt"])
@@ -102,17 +105,26 @@ class CloudTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scope"):
             cloud.check(worker, self.args(task))
 
-    def test_new_cycle_does_not_renew_already_queued_workers(self):
+    def test_explicit_resume_does_not_reenable_an_old_assignment(self):
         task = self.packet()
         worker = self.old_worker()
         state = project.read_state(self.root)
-        future = project.now() + project.PERIOD + dt.timedelta(minutes=1)
-        project.amend(state, argparse.Namespace(action="report", percent=5, summary="First reduction."), future)
+        future = project.now() + dt.timedelta(days=20)
+        project.amend(state, argparse.Namespace(action="pause", decision="stop", reason="User request"), future)
         project.amend(state, argparse.Namespace(action="resume", authorization="new decision"), future)
         project.write_state(self.root, state)
-        self.publish("authorized next cycle")
-        with patch.object(project, "now", return_value=future), self.assertRaisesRegex(ValueError, "cycle"):
+        self.publish("resumed by user")
+        with patch.object(project, "now", return_value=future), self.assertRaisesRegex(ValueError, "run generation"):
             cloud.check(worker, self.args(task))
+
+    def test_replacement_worker_can_start_from_checkpoint_days_later(self):
+        task = self.packet()
+        worker = self.old_worker()
+        future = project.now() + dt.timedelta(days=30)
+        with patch.object(project, "now", return_value=future):
+            self.assertEqual(cloud.check(worker, self.args(task))["status"], "running")
+            replacement = self.packet()
+            self.assertEqual(cloud.check(worker, self.args(replacement))["status"], "running")
 
     def test_owner_pause_blocks_a_queued_worker_at_the_remote_guard(self):
         task = self.packet()
@@ -155,7 +167,7 @@ class CloudTests(unittest.TestCase):
                                   supervision_ref=None)
         with self.assertRaisesRegex(ValueError, "supervision"):
             cloud.dispatch(self.root, args)
-        args.supervision_ref = "native-deadline-task-1"
+        args.supervision_ref = "durable-dot-watch-1"
         native = subprocess.run
         calls = []
 

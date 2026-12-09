@@ -1,6 +1,6 @@
 # Formalizing the active targets
 
-A Cloud worker receives a private project repository, a specific commit or branch, a target or subproblem, and the project's current authorization deadline. Retrieve the script, scope, progress and user instructions from that project. Read the target's own component and all applicable conventions. A theorem's short ledger description can omit inherited assumptions or notation. Dot manages the shared clock and integrates results across sessions. [Dot operations](dot.md)
+A Cloud worker receives a private project repository, a specific commit or branch, a target or subproblem, and the current project run generation and scope revision. Retrieve the script, scope, progress and user instructions from that project. Read the target's own component and all applicable conventions. A theorem's short ledger description can omit inherited assumptions or notation. Dot manages the project and integrates results across sessions. See the [Codex work contract](codex-contract.md) for the worker boundary. [Dot operations](dot.md)
 
 ## From a statement to Lean
 

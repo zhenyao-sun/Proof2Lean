@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dot's private-project ledger and project-wide seven-hour lease (POSIX)."""
+"""Dot's private-project ledger and execution guard (POSIX)."""
 
 import argparse
 import contextlib
@@ -15,12 +15,10 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 
 
-PERIOD = dt.timedelta(hours=7)
 STATE = Path(".proof2lean/project.json")
-SCHEMA = "proof2lean.project.v1"
+SCHEMA = "proof2lean.project.v2"
 
 
 class ProjectError(Exception):
@@ -81,7 +79,7 @@ def read_state(project):
         raise ProjectError("initialize the project first")
     state = json.loads(path.read_text(encoding="utf-8"))
     if state["schema"] != SCHEMA:
-        raise ProjectError("unsupported project ledger")
+        raise ProjectError("unsupported project ledger; keep its original tool pin unless Dot explicitly migrates it")
     return state
 
 
@@ -106,28 +104,23 @@ def target_ids(values):
 
 def cycle(number, authorization, start, baseline):
     return {"number": number, "authorization": authorization,
-            "started_at": timestamp(start), "deadline": timestamp(start + PERIOD),
-            "start_percent": baseline, "pause": None, "report": None}
+            "started_at": timestamp(start), "start_percent": baseline,
+            "pause": None, "report": None, "blocker": None}
 
 
 def status(state, at):
     current = state["cycles"][-1]
-    deadline = dt.datetime.fromisoformat(current["deadline"])
     if state.get("verification") is not None:
         phase = "complete"
+    elif current["pause"] is not None:
+        phase = "paused"
     elif not state["scope"][-1]["targets"]:
         phase = "no_targets"
-    elif current["pause"] is not None:
-        phase = current["pause"]["kind"]
-    elif at >= deadline:
-        phase = "awaiting_authorization"
     else:
         phase = "running"
     return {"status": phase, "cycle": current["number"],
-            "deadline": current["deadline"],
-            "remaining_seconds": max(0, (deadline - at).total_seconds()) if phase == "running" else 0,
             "target_revision": len(state["scope"]), "targets": state["scope"][-1]["targets"],
-            "pause": current["pause"], "report": current["report"]}
+            "pause": current["pause"], "report": current["report"], "blocker": current["blocker"]}
 
 
 def require_running(state, at):
@@ -188,65 +181,60 @@ def amend(state, args, at):
             state.setdefault("previous_verifications", []).append(state["verification"])
             state["verification"] = None
         return
-    if args.action == "stall":
+    if args.action == "blocker":
         require_running(state, at)
-        current["pause"] = {"kind": "stalled", "at": timestamp(at), "reason": args.reason}
+        current["blocker"] = {"at": timestamp(at), "reason": args.reason,
+                              "target_revision": view["target_revision"]}
         return
     if args.action == "pause":
-        require_running(state, at)
+        if view["status"] not in {"running", "no_targets"}:
+            raise ProjectError("pause requires an active project")
         current["pause"] = {"kind": "paused", "at": timestamp(at),
                             "decision": args.decision, "reason": args.reason}
         return
     if args.action == "report":
-        if view["status"] not in {"paused", "stalled", "awaiting_authorization"}:
-            raise ProjectError("cycle reports are recorded at a pause")
         current["report"] = {"at": timestamp(at), "start_percent": current["start_percent"],
                              "end_percent": args.percent,
                              "delta_percentage_points": round(args.percent - current["start_percent"], 6),
                              "summary": args.summary}
         return
-    if view["status"] not in {"paused", "stalled", "awaiting_authorization"}:
-        raise ProjectError("resume requires a paused project")
-    if view["status"] == "awaiting_authorization" and current["report"] is None:
-        raise ProjectError("record and send the seven-hour progress report before requesting renewal")
-    if view["status"] == "paused" and current["report"] is None:
-        raise ProjectError("record and send the user-requested pause report before requesting renewal")
+    if view["status"] != "paused":
+        raise ProjectError("resume requires an explicit user pause")
     previous_decisions = {item["authorization"] for item in state["cycles"]}
     previous_decisions.update(
         item["pause"]["decision"] for item in state["cycles"]
         if item["pause"] and item["pause"]["kind"] == "paused"
     )
     if args.authorization in previous_decisions:
-        raise ProjectError("each renewal requires a fresh user authorization reference")
+        raise ProjectError("resuming an explicit user pause requires a fresh user authorization reference")
     baseline = current["report"]["end_percent"] if current["report"] else current["start_percent"]
     state["cycles"].append(cycle(current["number"] + 1, args.authorization, at, baseline))
 
 
-def lease_key(view):
+def assignment_key(view):
     return view["cycle"], view["target_revision"]
 
 
 def run_authorized(project, command, output=None, expected=None):
     initial = require_running(read_state(project), now())
-    if expected is not None and lease_key(initial) != expected:
-        raise ProjectError("cycle or target scope changed before launch")
-    # The monotonic deadline also bounds execution if the host clock moves backward.
-    cutoff = time.monotonic() + initial["remaining_seconds"]
+    if expected is not None and assignment_key(initial) != expected:
+        raise ProjectError("run generation or target scope changed before launch")
     with subprocess.Popen(command, cwd=project, start_new_session=True, stdout=output) as proc:
         try:
             while True:
                 current = require_running(read_state(project), now())
-                if lease_key(current) != lease_key(initial):
-                    raise ProjectError("cycle or target scope changed while command was running")
-                left = min(current["remaining_seconds"], cutoff - time.monotonic())
-                if left <= 0:
-                    raise ProjectError("seven-hour lease has expired")
+                if assignment_key(current) != assignment_key(initial):
+                    raise ProjectError("run generation or target scope changed while command was running")
                 try:
-                    return proc.wait(timeout=min(left, 1))
+                    rc = proc.wait(timeout=1)
+                    current = require_running(read_state(project), now())
+                    if assignment_key(current) != assignment_key(initial):
+                        raise ProjectError("run generation or target scope changed while command was running")
+                    return rc
                 except subprocess.TimeoutExpired:
                     pass
         finally:
-            # Also stop ordinary descendants when their command exits or the lease ends.
+            # Also stop ordinary descendants when their command exits or authorization changes.
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
 
@@ -303,7 +291,7 @@ def complete(project, external_isolation=False):
         if external_isolation:
             command.append("--external-isolation")
         rc = run_authorized(project, command,
-                            output=out, expected=lease_key(start))
+                            output=out, expected=assignment_key(start))
         if rc:
             raise ProjectError(f"independent Lean verifier exited with status {rc}")
         out.seek(0)
@@ -311,7 +299,7 @@ def complete(project, external_isolation=False):
     with lock(project):
         state = read_state(project)
         current = require_running(state, now())
-        if lease_key(current) != lease_key(start) or checkpoint(project, state) != head:
+        if assignment_key(current) != assignment_key(start) or checkpoint(project, state) != head:
             raise ProjectError("project changed during verification")
         check_evidence(evidence, head, current["targets"])
         from semantics import validate
@@ -341,16 +329,16 @@ def parser():
     upstream.add_argument("--authorization", type=nonempty, required=True)
     actions.add_parser("status")
     actions.add_parser("guard", help="exit nonzero if work is paused or complete")
-    run = actions.add_parser("run", help="execute a local command under this cycle's remaining lease")
+    run = actions.add_parser("run", help="execute locally while the project and assignment remain active")
     run.add_argument("command", nargs=argparse.REMAINDER)
     report = actions.add_parser("report")
     report.add_argument("--percent", type=percent, required=True, help="AI's effort-based cumulative estimate")
     report.add_argument("--summary", type=nonempty, required=True)
     resume = actions.add_parser("resume")
     resume.add_argument("--authorization", type=nonempty, required=True, help="fresh explicit user decision reference")
-    stall = actions.add_parser("stall")
-    stall.add_argument("--reason", type=nonempty, required=True)
-    pause = actions.add_parser("pause", help="record an explicit user-requested early stop")
+    blocker = actions.add_parser("blocker", help="record a difficulty without suspending project work")
+    blocker.add_argument("--reason", type=nonempty, required=True)
+    pause = actions.add_parser("pause", help="record an explicit user-requested stop")
     pause.add_argument("--decision", type=nonempty, required=True, help="user's pause request reference")
     pause.add_argument("--reason", type=nonempty, required=True, help="why the user asked to stop")
     targets = actions.add_parser("targets", help="record the user's current complete target list")

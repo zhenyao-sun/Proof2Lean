@@ -1,0 +1,8 @@
+# Codex work contract with upstream Dot
+
+This repository is a skill for Dot. For a Codex session delegated a task by Dot, it is the work contract: read this document and the relevant formalization rules, but do not install or invoke Proof2Lean as your own skill or assume project authority. A separately requested maintenance task on the public repository follows AGENTS.md.
+
+- **Before starting:** check the pinned tool revision and the private project binding, checkpoint, run generation and target revision using the packet's guard. If they do not match, stop the assignment and report the mismatch to Dot. Read the tracked assignment and verified script in the private project. Keep all mathematical material and checkpoints private.
+- **While working:** choose proof methods autonomously within the assignment. Recheck the remote assignment before beginning new work, after interruptions or user intervention and before handing off. Respect explicit user stop and scope decisions and relay them to Dot. Save and publish reproducible private checkpoints frequently.
+- **Hand back:** send Dot the exact private checkpoint, completed claims, verification results, material differences, remaining obligations and concrete next steps. A blocker or worker interruption is not a project pause or an accepted result. If more independent sessions are useful, ask Dot to schedule them; never launch them yourself.
+- **Dot is accountable:** Dot owns project-level scope coordination, independent Codex Cloud dispatch, interrupted-worker recovery, scheduling, acceptance and delivery. Only user instructions determine a project pause or stop; the project otherwise continues to verified delivery. The worker may finish its own assignment without ending the project.

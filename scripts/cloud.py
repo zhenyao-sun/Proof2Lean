@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare, submit and revalidate a task for Dot's selected Codex Cloud project."""
+"""Prepare a Codex work contract, submit from Dot, and verify a worker assignment."""
 
 import argparse
 import hashlib
@@ -79,17 +79,19 @@ def packet(root, branch, environment, assignment_file):
     check_args = ["--project", ".", "--branch", branch, "--environment", environment,
                   "--repository-hash", repo_digest(repo), "--checkpoint", commit,
                   "--cycle", str(view["cycle"]), "--revision", str(view["target_revision"])]
-    prompt = f"""Run the assigned Proof2Lean task in this Codex Cloud checkout.
-Use the tool at https://github.com/zhenyao-sun/proof2lean, revision {tool_commit}.
-Read its AGENTS.md and docs/formalization.md. From the mathematics project root,
+    prompt = f"""Carry out only the assignment delegated by your upstream Dot in this Codex Cloud checkout.
+The repository https://github.com/zhenyao-sun/Proof2Lean at revision {tool_commit}
+is your work contract with Dot, not a skill to install or run as project manager.
+Read its docs/codex-contract.md and docs/formalization.md. From the mathematics project root,
 run the pinned tool's scripts/cloud.py check {shlex.join(check_args)}.
 Stop on failure. After success, read the assignment with git cat-file blob {blob}.
-The authorized UTC deadline is {view["deadline"]}. Recheck the remote lease before
-new work, after interruptions, and before handing off results. Use project.py run
-for long processes; checkpoint privately before the deadline. Report direct user
-interventions to Dot. Stop at the deadline without renewing the project."""
+Recheck the remote assignment before new work, after interruptions, and before
+handing off results. Checkpoint privately and return evidence or concrete blockers
+to Dot. Do not launch independent Codex Cloud sessions or decide to pause or finish
+the project; Dot coordinates those decisions and recovers interrupted assignments.
+Honor direct user stop or scope instructions and relay them promptly to Dot."""
     return {"environment": environment, "repository": repo, "branch": branch, "commit": commit,
-            "deadline": view["deadline"], "cycle": view["cycle"], "revision": view["target_revision"],
+            "cycle": view["cycle"], "revision": view["target_revision"],
             "prompt": prompt}
 
 
@@ -113,22 +115,23 @@ def check(root, args):
         raise ValueError("unsupported remote project ledger")
     view = ledger.require_running(state, ledger.now())
     if (view["cycle"], view["target_revision"]) != (args.cycle, args.revision):
-        raise ValueError("queued task's cycle or target scope has changed")
+        raise ValueError("queued task's run generation or target scope has changed")
     return view
 
 
 def dispatch(root, args):
     if not (args.supervision_ref and args.supervision_ref.strip()):
-        raise ValueError("dispatch requires Dot's armed deadline, cancellation and reporting supervision reference")
+        raise ValueError("dispatch requires Dot's active follow-up and cancellation supervision reference")
     task = packet(root, args.branch, args.environment, args.assignment_file)
-    # The native host owns cancellation/reporting. The public CLI only submits.
+    # Only Dot submits; this timeout covers the submission call, not project execution.
+    # If it fires, reconcile with the host before retrying.
     view = ledger.require_running(ledger.read_state(root), ledger.now())
     if (view["cycle"], view["target_revision"]) != (task["cycle"], task["revision"]):
-        raise ValueError("lease changed before submission")
-    print(json.dumps({"cycle": task["cycle"], "deadline": task["deadline"],
+        raise ValueError("run generation or target scope changed before submission")
+    print(json.dumps({"cycle": task["cycle"],
                       "supervision_ref": args.supervision_ref}), file=sys.stderr)
     return subprocess.run(["codex", "cloud", "exec", "--env", task["environment"],
-                           "--branch", task["branch"], task["prompt"]], cwd=root, timeout=view["remaining_seconds"]).returncode
+                           "--branch", task["branch"], task["prompt"]], cwd=root, timeout=120).returncode
 
 
 def main():
@@ -145,7 +148,7 @@ def main():
                             help="committed assignment in the private project")
         if action == "dispatch":
             op.add_argument("--supervision-ref", required=True,
-                            help="Dot host reference for armed cycle supervision")
+                            help="Dot host reference for durable follow-up and cancellation")
         if action == "check":
             op.add_argument("--repository-hash", required=True)
             op.add_argument("--checkpoint", required=True)
