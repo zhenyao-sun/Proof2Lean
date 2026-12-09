@@ -1,5 +1,7 @@
 # Importing a verified Proof2Game script
 
+The planned rename of Proof2Game to Idea2Proof leaves the script and verification data structures unchanged. Keep existing version-specific verification and accept a previously verified handoff when its evidence still checks; a repository name alone is not provenance. Current links and parser pins keep their actual published repository name.
+
 Proof2Game delivers an English mathematical script, its verification result and its review record. An exported website is optional. Ask for the verified script when a user supplies only a paper, a theorem or a game URL. If they lack a verified script, ask whether they would like to run Proof2Game. On consent, hand off to its own setup and verification workflow. Resume Proof2Lean when an approved script is available. [Proof2Game](https://github.com/zhenyao-sun/Proof2Game)
 
 ## A Proof2Game v0.12.1 task directory

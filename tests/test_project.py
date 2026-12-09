@@ -37,65 +37,64 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(p.main(["--project", str(self.repo), *map(str, args)]), 0)
         return json.loads(out.getvalue())
 
-    def test_resume_requires_expiry_report_and_fresh_authorization(self):
-        end = self.t + p.PERIOD
-        self.assertEqual(self.cmd(end - dt.timedelta(seconds=1), "guard")["remaining_seconds"], 1)
-        with self.assertRaises(p.ProjectError):
-            self.cmd(end, "guard")
-        with self.assertRaises(p.ProjectError):
-            self.cmd(end, "resume", "--authorization", "message-2")
-        self.cmd(end, "report", "--percent", "35", "--summary", "Main reduction formalized.")
-        with self.assertRaises(p.ProjectError):
-            self.cmd(end, "resume", "--authorization", "message-1")
-        second = self.cmd(end + dt.timedelta(days=2), "resume", "--authorization", "message-2")
-        self.assertEqual(second["cycle"], 2)
-        self.assertEqual(second["remaining_seconds"], 7 * 3600)
-        report = self.cmd(dt.datetime.fromisoformat(second["deadline"]), "report",
-                          "--percent", "22", "--summary", "Remaining construction cost revised.")
-        self.assertEqual(report["report"]["delta_percentage_points"], -13)
+    def test_no_limit_or_periodic_renewal(self):
+        far_future = self.t + dt.timedelta(days=365)
+        view = self.cmd(far_future, "guard")
+        self.assertEqual(view["status"], "running")
+        for key in ("deadline", "remaining_seconds"):
+            self.assertNotIn(key, view)
+        self.assertEqual(view["cycle"], 1)
+        with self.assertRaisesRegex(p.ProjectError, "explicit user pause"):
+            self.cmd(far_future, "resume", "--authorization", "unnecessary")
+        report = self.cmd(far_future, "report", "--percent", "12", "--summary", "Progress on request.")
+        self.assertEqual(report["status"], "running")
 
-    def test_stall_persists_until_explicit_resume_and_target_edits_preserve_lease(self):
-        self.cmd(self.t, "stall", "--reason", "No proof for the extension step.")
+    def test_blocker_does_not_pause_or_renew(self):
+        result = self.cmd(self.t, "blocker", "--reason", "No proof for the extension step.")
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(result["blocker"]["reason"], "No proof for the extension step.")
         later = self.t + dt.timedelta(days=7)
-        self.assertEqual(self.cmd(later, "status")["status"], "stalled")
+        self.assertEqual(self.cmd(later, "guard")["cycle"], 1)
         changed = self.cmd(later, "targets", "--target", "new", "--decision", "message-2")
-        self.assertEqual(changed["status"], "stalled")
+        self.assertEqual(changed["status"], "running")
         self.assertEqual(changed["target_revision"], 2)
-        self.assertEqual(changed["deadline"], p.timestamp(self.t + p.PERIOD))
-        self.assertEqual(self.cmd(later, "resume", "--authorization", "message-3")["targets"], ["new"])
 
-    def test_owner_pause_preserves_deadline_scope_and_requires_report_and_fresh_renewal(self):
+    def test_owner_pause_and_fresh_resume_without_mandatory_reporting(self):
         at = self.t + dt.timedelta(minutes=30)
         with self.assertRaises(SystemExit):
             self.cmd(at, "pause", "--reason", "Short pilot")
         paused = self.cmd(at, "pause", "--decision", "pause-message", "--reason", "Short pilot")
         self.assertEqual(paused["status"], "paused")
         self.assertEqual(paused["pause"]["decision"], "pause-message")
-        self.assertEqual(paused["pause"]["reason"], "Short pilot")
-        self.assertEqual(paused["deadline"], p.timestamp(self.t + p.PERIOD))
         self.assertEqual(paused["targets"], ["main"])
-        self.assertEqual(paused["remaining_seconds"], 0)
         with self.assertRaises(p.ProjectError):
-            self.cmd(at, "guard")
-        with self.assertRaises(p.ProjectError):
-            self.cmd(at, "resume", "--authorization", "new-request")
-        self.cmd(at, "report", "--percent", "3", "--summary", "Saved a checked foundation.")
+            self.cmd(at + dt.timedelta(days=100), "guard")
         for old in ("message-1", "pause-message"):
             with self.assertRaises(p.ProjectError):
                 self.cmd(at, "resume", "--authorization", old)
         resumed = self.cmd(at, "resume", "--authorization", "new-request")
         self.assertEqual(resumed["cycle"], 2)
-        self.assertEqual(resumed["remaining_seconds"], 7 * 3600)
-        self.assertEqual(p.read_state(self.repo)["cycles"][-1]["start_percent"], 3)
+        self.assertEqual(resumed["status"], "running")
 
-    def test_clear_does_not_certify_empty_scope_or_renew_a_lease(self):
+    def test_empty_scope_is_not_completion_and_user_pause_survives_target_edits(self):
         cleared = self.cmd(self.t, "targets", "--clear", "--decision", "user removed all")
         self.assertEqual(cleared["status"], "no_targets")
         with self.assertRaises(p.ProjectError):
             self.cmd(self.t, "complete")
-        after = self.t + p.PERIOD
+        after = self.t + dt.timedelta(days=10)
         changed = self.cmd(after, "targets", "--target", "new", "--decision", "new target")
-        self.assertEqual(changed["status"], "awaiting_authorization")
+        self.assertEqual(changed["status"], "running")
+        self.cmd(after, "pause", "--decision", "stop-message", "--reason", "User asks to stop")
+        self.cmd(after, "targets", "--clear", "--decision", "change scope")
+        changed = self.cmd(after, "targets", "--target", "newer", "--decision", "add another target")
+        self.assertEqual(changed["status"], "paused")
+
+    def test_legacy_ledger_is_never_silently_adopted(self):
+        state = p.read_state(self.repo)
+        state["schema"] = "proof2lean.project.v1"
+        p.write_state(self.repo, state)
+        with self.assertRaisesRegex(p.ProjectError, "original tool pin"):
+            self.cmd(self.t, "guard")
 
     def test_snapshot_and_validation(self):
         state = p.read_state(self.repo)
@@ -141,19 +140,24 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(changed["status"], "running")
             self.assertEqual(len(p.read_state(self.repo)["previous_verifications"]), 1)
 
-    def test_real_subprocess_expires_before_marker_is_written(self):
-        state = p.read_state(self.repo)
-        state["cycles"][-1]["deadline"] = p.timestamp(p.now() + dt.timedelta(seconds=0.25))
-        p.write_state(self.repo, state)
-        marker = self.repo / "late"
-        code = "from pathlib import Path; import time; time.sleep(4); Path('late').touch()"
-        started = time.monotonic()
-        result = subprocess.run([sys.executable, str(SCRIPTS / "project.py"), "--project",
-                                 str(self.repo), "run", "--", sys.executable, "-c", code],
-                                capture_output=True, timeout=8)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertLess(time.monotonic() - started, 3.9)
-        self.assertFalse(marker.exists())
+    def test_real_subprocess_observes_owner_pause(self):
+        command = [sys.executable, str(SCRIPTS / "project.py"), "--project",
+                   str(self.repo), "run", "--", sys.executable, "-c",
+                   "from pathlib import Path; import time; Path('started').touch(); time.sleep(8); Path('late').touch()"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                cutoff = time.monotonic() + 5
+                while not (self.repo / "started").exists() and time.monotonic() < cutoff:
+                    time.sleep(0.02)
+                self.assertTrue((self.repo / "started").exists())
+                self.cmd(self.t, "pause", "--decision", "stop-now", "--reason", "User request")
+                _, err = proc.communicate(timeout=4)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(b"(paused)", err)
+                self.assertFalse((self.repo / "late").exists())
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
 
 
 if __name__ == "__main__":

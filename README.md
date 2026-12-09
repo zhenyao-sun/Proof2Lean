@@ -6,9 +6,9 @@ Give your Dot a verified Proof2Game script. Dot manages the formalization in Cod
 
 Send your verified script (including its supporting files) and its Proof2Game review record to Dot. You can paste this:
 
-> Run Proof2Lean from https://github.com/zhenyao-sun/proof2lean. Read USER_REQUIREMENTS.md and follow docs/dot.md. Formalize all the confirmed targets of the attached verified Proof2Game script. Use a private project repository and its Codex Cloud environment. Pause at seven hours and wait for my authorization before continuing.
+> Run Proof2Lean from https://github.com/zhenyao-sun/proof2lean. Read USER_REQUIREMENTS.md and follow docs/dot.md. Formalize all the confirmed targets of the attached verified Proof2Game script. Use a private project repository and its Codex Cloud environment.
 
-Dot will ask you to create the project's Codex Cloud environment if it is missing. You can enter a running session directly, ask Dot for status, or change your project's targets at any time. Each project has one seven-hour authorization period shared by all its workers. At the pause Dot reports its estimated progress over the period. If you have a manuscript and need a verified script, start with [Proof2Game](https://github.com/zhenyao-sun/Proof2Game).
+Dot will ask you to create the project's Codex Cloud environment if it is missing. You can enter a running session directly, ask Dot for status, or change your project's targets at any time. Dot follows through to verified delivery or your explicit stop, including when an individual cloud session is interrupted. If you have a manuscript and need a verified script, start with [Proof2Game](https://github.com/zhenyao-sun/Proof2Game).
 
 ## What you receive
 
@@ -24,6 +24,7 @@ Dot can reuse existing proofs, develop a different proof, or adjust technical de
 | --- | --- |
 | [User requirements](USER_REQUIREMENTS.md) | The product commitments established in the founding interview |
 | [Dot guide](docs/dot.md) | Starting, supervising, pausing, resuming and delivering a private project |
+| [Codex work contract](docs/codex-contract.md) | The worker’s responsibilities and boundaries when Dot delegates an assignment |
 | [Proof2Game handoff](docs/proof2game.md) | Checking provenance and recovering all confirmed target IDs |
 | [Formalization guide](docs/formalization.md) | Building, reviewing statements and checking target proofs |
 | [Contributor instructions](AGENTS.md) | The required requirements interview and autonomous maintenance |

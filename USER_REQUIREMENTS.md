@@ -4,7 +4,7 @@ These requirements record the user's decisions in the founding interview. They g
 
 ## Input and ownership of the work
 
-- Proof2Lean is a separately maintained, versioned and released public GitHub project. Proof2Game and Proof2Lean document how to find one another. Each has its own responsibilities.
+- Proof2Lean is a separately maintained, versioned and released public GitHub project. Proof2Game and Proof2Lean document how to find one another. Each has its own responsibilities. The planned rename of the upstream repository from Proof2Game to Idea2Proof does not change the script or verification-data structure. A rename alone does not invalidate previously verified scripts or require reverification.
 - A final, verified Proof2Game game script is the sole mathematical input. The script's verification record and supporting materials can accompany it. If the user lacks this input, ask whether to start Proof2Game and route them there upon consent. A paper, a bare theorem, or an unverified game is insufficient.
 - Start with all targets in the verified script's confirmed scope. Begin on the user's request without a further target-confirmation round, unless the intended targets are unclear. The user can add, remove or change project targets at any time. Preserve and reuse relevant work.
 - Each mathematics project has its own GitHub repository, private by default. Public disclosure requires explicit user authorization. The public tool repository and its issue board must preserve project confidentiality.
@@ -15,21 +15,22 @@ These requirements record the user's decisions in the founding interview. They g
 - AI constructs, reviews and revises Lean statements autonomously. No user approval of individual statements or revisions is required within that latitude. Only the user can drop or replace a project target.
 - The proof route is entirely free. AI may use the script, choose a different proof from the beginning, or reuse reliable existing Lean code, including an existing proof of the target itself.
 - Final acceptance requires a complete, independently buildable Lean project. Every current target must compile with a kernel-checked proof whose transitive dependencies contain no proof placeholders or unproved extra mathematical axioms. The intended mathematical hypotheses and the ordinary Lean foundations are allowed. Existing code is subject to the same verification. AI chooses intermediate methods.
-- Normal completion requires acceptance of every current target. Long mathematical stagnation permits a pause. Describe the unresolved problem, relevant progress and alternatives, then wait for the user's decision. A partial result or suspension is not completion.
+- Normal completion requires acceptance of every current target. Mathematical difficulty does not suspend the project. Keep pursuing viable alternatives and retain the evidence and checkpoints; surface a concrete blocker when user input is necessary. A partial result or interruption is not completion.
 - On success deliver the Lean project and a minimal final report listing each target's unconditional verification result, a GitHub link to the buildable project and the material mathematical differences from the corresponding user targets. Detailed process records are available on request. The task ends with delivery. Paper writing and game production are outside scope.
 
 ## Dot, cloud execution and user control
 
-- Dot is the default manager and user-facing entry point. The user may inspect or intervene directly in any Codex session. Incorporate user decisions conveyed through either route.
-- Dot arranges the mathematics project repository and asks the user to create the corresponding Codex Cloud environment in advance if needed. Dot selects and launches Codex Cloud sessions to perform the formalization. Codex Cloud and GitHub are the supported execution and collaboration model.
+- Proof2Lean is a skill for Dot and a work contract between Dot and its delegated Codex sessions. A Codex session reads the repository to learn how to execute and hand back its assignment, not as a skill for it to install or as authority to manage the project.
+- Dot is the manager and user-facing entry point. The user may inspect or intervene directly in any Codex session. Incorporate user decisions conveyed through either route.
+- Dot arranges the mathematics project repository and asks the user to create the corresponding Codex Cloud environment in advance if needed. Only Dot selects, launches and coordinates independent Codex Cloud sessions. Codex workers execute their assigned work and report results or requests for help to Dot, rather than launching independent sessions themselves. Codex Cloud and GitHub are the supported execution and collaboration model.
 - Every Codex session launched for a Proof2Lean project defaults to Sol 6.2 with Medium reasoning effort, including intake, formalization and independent review. Dot may choose a different model or reasoning effort without another approval when it judges the change clearly necessary. This default does not set Dot's own model. Dot autonomously chooses parallelism, resource allocation, proof organization and recovery methods. Persist enough information on GitHub for another authorized cloud session or account to resume.
-- A Dot may coordinate several projects, and projects may be managed with different Dots as the user wishes and their platform permits. Keep project scopes, progress and authorization periods independent.
+- A Dot may coordinate several projects, and projects may be managed with different Dots as the user wishes and their platform permits. Keep project scopes, progress and user decisions independent.
 
-## Seven-hour authorization and reporting
+## Continuous supervision and reporting
 
-- Each project has a single seven-hour running period per authorization, shared across its sessions. At seven hours pause the project's work, save progress and report the progress made in that period as a percentage. Wait for explicit user authorization before starting another period. Switching sessions does not restart the clock. Deliver immediately if all targets finish earlier.
-- AI estimates progress from its judgment of hours of work completed and remaining. Show the change over the period. Estimates may be revised, including downwards. A percentage is an estimate. Only verification of every current target establishes completion.
-- Otherwise operate quietly. Report when asked, when a user decision is needed, at the mandatory pause or on completion.
+- Once Dot takes on a project it remains responsible for moving it to verified delivery unless the user explicitly pauses or stops it. There is no project-wide time limit, automatic pause for mathematical stagnation or periodic renewal of authorization. A Codex session stopping, pausing, timing out or becoming unavailable does not pause the project.
+- Dot detects execution interruptions, reconciles any published work, and resumes or replaces the session from a verified private checkpoint as appropriate. If the platform prevents recovery, make the blocker explicit and keep the project undelivered; never claim completion or treat work as user-paused. Only an explicit user decision may resume a user-paused project.
+- Operate quietly. Report when asked, when a user decision is needed, when the user requests a stop and on completion. An estimated percentage is not completion; only verification of every current target is.
 
 ## Maintenance and requirements interviews
 
