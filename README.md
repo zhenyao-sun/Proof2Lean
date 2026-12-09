@@ -1,12 +1,12 @@
 # Proof2Lean
 
-Give your Dot a verified Proof2Game script. Dot manages the formalization in Codex Cloud, saves the work in your private GitHub project, and returns a buildable Lean project with a short verification report.
+Give your Dot a fixed, mathematically reviewed Proof2Game script. Dot manages the formalization in Codex Cloud, saves the work in your private GitHub project, and returns a buildable Lean project with a short verification report.
 
 ## Start with your Dot
 
-Send your verified script (including its supporting files) and its Proof2Game review record to Dot. You can paste this:
+Send your component-reviewed script (including supporting files) and its matching Proof2Game review record to Dot. You do not need to wait for simplification or final route review. You can paste this:
 
-> Run Proof2Lean from https://github.com/zhenyao-sun/proof2lean. Read USER_REQUIREMENTS.md and follow docs/dot.md. Formalize all the confirmed targets of the attached verified Proof2Game script. Use a private project repository and its Codex Cloud environment.
+> Run Proof2Lean from https://github.com/zhenyao-sun/proof2lean. Read USER_REQUIREMENTS.md and follow docs/dot.md. Formalize all the confirmed targets of the attached component-reviewed Proof2Game script. Use a private project repository and its Codex Cloud environment.
 
 Dot will ask you to create the project's Codex Cloud environment if it is missing. You can enter a running session directly, ask Dot for status, or change your project's targets at any time. Dot follows through to verified delivery or your explicit stop, including when an individual cloud session is interrupted. If you have a manuscript and need a verified script, start with [Proof2Game](https://github.com/zhenyao-sun/Proof2Game).
 
@@ -37,6 +37,6 @@ Run the developer tests from the repository root:
 python3 -m unittest discover -s tests -v
 ```
 
-Tests that use Lean or the upstream script parser need their corresponding tools. See [.github/workflows/check.yml](.github/workflows/check.yml) for the pinned release-test setup. Synthetic mathematics fixtures are for testing this software. The user-facing input always comes from a verified Proof2Game script.
+Tests that use Lean or the upstream script parser need their corresponding tools. See [.github/workflows/check.yml](.github/workflows/check.yml) for the pinned release-test setup. Synthetic mathematics fixtures are for testing this software. The user-facing input always comes from a mathematically reviewed Proof2Game script.
 
 Released under the [MIT License](LICENSE).

@@ -108,6 +108,63 @@ class Proof2GameIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verified snapshot"):
             self.import_fixture()
 
+    def working_snapshot(self, inspection):
+        for name in ("main.tex", "claim.tex", "proof.tex"):
+            (self.task / name).write_bytes((self.sealed / name).read_bytes())
+        self.state.pop("verification")
+        self.state.update(revision=17, snapshot=inspection,
+                          explored_digest=inspection["snapshot_digest"], safe=inspection["cone"].copy(),
+                          route=None)
+        self.save()
+
+    def test_pre_route_component_review_passes_without_final_receipt(self):
+        self.working_snapshot(self.inspection)
+        result = self.import_fixture()
+        self.assertEqual(result["review_kind"], "component-review")
+        self.assertIsNone(result["approval"])
+        self.assertEqual(result["revision"], 17)
+        self.assertEqual(result["targets"][0]["id"], "claim")
+
+    def test_pre_route_rejects_incomplete_or_stale_math_review(self):
+        self.working_snapshot(self.inspection)
+        self.state["safe"].remove("claim-proof")
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Not all components"):
+            self.import_fixture()
+        self.state["safe"].append("claim-proof")
+        self.state["explored_digest"] = "f" * 64
+        self.save()
+        with self.assertRaisesRegex(ValueError, "reviewed dependency closure"):
+            self.import_fixture()
+
+    def test_pre_route_rejects_open_obligations_and_supplemental_review(self):
+        self.working_snapshot(self.inspection)
+        self.state["source_results"] = {"claim-proof": [[{"source": "A"}]]}
+        self.save()
+        with self.assertRaisesRegex(ValueError, "Supplemental"):
+            self.import_fixture()
+        self.state["external_theorem_results"] = {"claim-proof": []}
+        self.inspection["open_obligations"] = ["claim-proof"]
+        with self.assertRaisesRegex(ValueError, "obligations"):
+            self.import_fixture()
+
+    @unittest.skipUnless(os.environ.get("PROOF2GAME_TEST_PARSER"), "set PROOF2GAME_TEST_PARSER for upstream integration")
+    def test_real_component_reviewed_intake_freezes_without_upstream_final_approval(self):
+        self.working_snapshot(intake.inspect_script(self.parser, self.main, ["claim"]))
+        (self.task / "unrelated-private-note.txt").write_text("not part of the assembly")
+        repo, ledger = self.start_project("init-proof2game", "--task", self.task, "--parser", self.parser,
+                                          "--authorization", "start request-1")
+        receipt = json.loads((repo / ledger["review"]["path"]).read_text())
+        self.assertEqual(receipt["schema"], "proof2lean.component-review-intake.v1")
+        self.assertEqual(receipt["upstream_revision"], 17)
+        self.assertEqual(receipt["components"], self.state["safe"])
+        self.assertNotIn("route_review", receipt)
+        self.assertNotIn("verification", self.state)
+        self.assertFalse((repo / ledger["input"]["root"] / "unrelated-private-note.txt").exists())
+        (self.task / "proof.tex").write_text("Changed after the review.")
+        with self.assertRaisesRegex(ValueError, "reviewed dependency closure"):
+            intake.intake(self.task, self.parser)
+
     def start_project(self, *args):
         repo = self.task / "private-checkout"
         repo.mkdir()

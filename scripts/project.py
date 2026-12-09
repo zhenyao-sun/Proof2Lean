@@ -133,14 +133,19 @@ def require_running(state, at):
 def init(project, args, at):
     if (project / STATE).exists():
         raise ProjectError("project already initialized")
-    upstream = None
     if args.action == "init-proof2game":
         import intake_proof2game
-        upstream = intake_proof2game.intake(args.task, args.parser)
-        args.input = Path(upstream["script"])
-        args.input_root = args.input.parent
-        args.review = Path(upstream["approval"])
-        args.target = [row["id"] for row in upstream["targets"]]
+        with tempfile.TemporaryDirectory(prefix="proof2lean-reviewed-") as tmp:
+            upstream = intake_proof2game.intake(args.task, args.parser, Path(tmp) / "snapshot")
+            args.input = Path(upstream["script"])
+            args.input_root = args.input.parent
+            args.review = Path(upstream["approval"])
+            args.target = [row["id"] for row in upstream["targets"]]
+            return initialize(project, args, at, upstream)
+    return initialize(project, args, at)
+
+
+def initialize(project, args, at, upstream=None):
     ids = target_ids(args.target)
     if args.input_root:
         import input_snapshot
@@ -153,14 +158,23 @@ def init(project, args, at):
             raise ProjectError("Supply --input-root with the complete multi-file script")
         source = snapshot(project, args.input)
     if upstream:
+        import intake_proof2game
         # Bind the content actually copied even if the source changed during intake.
         copied = intake_proof2game.inspect_script(args.parser, project / source["path"])
         copied_approval = json.loads((project / source["root"] / args.review.name).read_text())
         current = intake_proof2game.intake(args.task, args.parser)
-        if (copied["snapshot_digest"] != upstream["snapshot_digest"] or current != upstream
+        if upstream["review_kind"] == "component-review":
+            unchanged = all(current.get(key) == upstream[key]
+                            for key in ("review_kind", "working_digest", "revision", "targets"))
+            unchanged = unchanged and copied_approval.get("snapshot_digest") == upstream["snapshot_digest"]
+        else:
+            unchanged = current == upstream
+        if (copied["snapshot_digest"] != upstream["snapshot_digest"] or not unchanged
                 or copied_approval != json.loads(args.review.read_text())):
             raise ProjectError("Upstream approval or script changed during import")
-        source["proof2game"] = {key: upstream[key] for key in ("snapshot_digest", "targets")}
+        source["proof2game"] = {key: upstream[key] for key in
+                                ("snapshot_digest", "targets", "review_kind", "working_digest", "revision")
+                                if key in upstream}
         args.review = project / source["root"] / args.review.name
     if args.review:
         review = snapshot(project, args.review)
@@ -315,7 +329,7 @@ def parser():
     base = argparse.ArgumentParser(description=__doc__)
     base.add_argument("--project", type=Path, default=Path.cwd(), help="private project checkout")
     actions = base.add_subparsers(dest="action", required=True)
-    start = actions.add_parser("init", help="start from a validated Proof2Game script")
+    start = actions.add_parser("init", help="start from a mathematically reviewed Proof2Game script")
     start.add_argument("--input", type=Path, required=True)
     start.add_argument("--input-root", type=Path, help="directory containing the entire verified assembly")
     review = start.add_mutually_exclusive_group(required=True)
@@ -323,7 +337,7 @@ def parser():
     review.add_argument("--review-ref", type=nonempty, help="stable reference to checked upstream approval")
     start.add_argument("--target", action="append", type=nonempty, required=True)
     start.add_argument("--authorization", type=nonempty, required=True, help="user's initiating request reference")
-    upstream = actions.add_parser("init-proof2game", help="validate and import a v0.12.1 Proof2Game task")
+    upstream = actions.add_parser("init-proof2game", help="validate and import a component-reviewed or final v0.12.1 Proof2Game task")
     upstream.add_argument("--task", type=Path, required=True, help="upstream target-version directory")
     upstream.add_argument("--parser", type=Path, required=True, help="official v0.12.1 manuscript.py")
     upstream.add_argument("--authorization", type=nonempty, required=True)
