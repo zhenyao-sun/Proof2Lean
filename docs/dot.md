@@ -2,11 +2,11 @@
 
 ## Receive the request
 
-Read the entire USER_REQUIREMENTS.md and AGENTS.md. Match the input to its upstream approval with docs/proof2game.md. If the user has no verified script, ask whether they want to go through Proof2Game. Route them there only on agreement. For an approved script start with the upstream confirmed targets. Ask about targets only when the source leaves them ambiguous.
+Read the entire USER_REQUIREMENTS.md and AGENTS.md. Match the input to its upstream approval with docs/proof2game.md. If the user has no verified script, ask whether they want to go through Proof2Game. Route them there only on agreement. For a fixed script with complete component review and closed obligations, start with the upstream confirmed targets without waiting for simplification or a final route decision. Ask about targets only when the source leaves them ambiguous.
 
 Create or select the user's **private mathematics repository**. Check its owner and visibility on GitHub before transmitting unpublished material. If the host has no create-repository operation, ask the user to create the empty repo and continue once accessible. Ask the user to create and publish the corresponding Codex Cloud environment if needed. Verify the repository binding in the environment picker. The public tool repository contains reusable code only. The user can intervene in a worker directly. Any user change there is relayed to Dot and recorded in the shared private repository.
 
-Use a pinned checkout of this tool, accessible to Dot and workers. In the examples, TOOL is that checkout and PROJECT is the private repository root. Record the initiating user request and assume responsibility through verified delivery or an explicit user stop. For a v0.12.1 handoff, import directly from the verified upstream project. The command checks the live approval against the assembled script, snapshots the complete approved directory and imports the user-selected target IDs into the private ledger.
+Use a pinned checkout of this tool, accessible to Dot and workers. In the examples, TOOL is that checkout and PROJECT is the private repository root. Record the initiating user request and assume responsibility through verified delivery or an explicit user stop. For a v0.12.1 handoff, import directly from the verified upstream project. The command checks either the exact component-reviewed working snapshot or a final approval, copies the reviewed assembly, and imports the confirmed target IDs into the private ledger.
 
 ```sh
 python3 "$TOOL/scripts/project.py" --project "$PROJECT" init-proof2game \
