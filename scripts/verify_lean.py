@@ -17,6 +17,8 @@ import sys
 import tempfile
 from urllib.parse import urlsplit, urlunsplit
 
+import legacy_comparator
+
 
 STANDARD_AXIOMS = ["propext", "Classical.choice", "Quot.sound"]
 TARGET_FILE = ".proof2lean/targets.json"
@@ -26,11 +28,11 @@ class VerificationError(Exception):
     pass
 
 
-def run(args, cwd, *, capture=False):
+def run(args, cwd, *, capture=False, env=None):
     print("+ " + " ".join(str(value) for value in args), file=sys.stderr)
     result = subprocess.run(
         args, cwd=cwd, stdout=subprocess.PIPE if capture else sys.stderr,
-        text=True, check=True,
+        text=True, check=True, env=env,
     )
     return result.stdout.strip() if capture else None
 
@@ -70,14 +72,17 @@ def read_targets(snapshot):
     return config, list(zip(ids, names)), hashlib.sha256(data).hexdigest()
 
 
-def clean_checkout(project, snapshot, commit):
+def clean_checkout(project, snapshot, commit, *, legacy=False):
     # Read-only borrowing of objects avoids duplicating the project's history. Checkout
     # only committed inputs, including any pinned submodules; ignore editor/build caches.
     git = ["git", "-c", "core.hooksPath=/dev/null"]
+    env = legacy_comparator.git_environment(snapshot.parent / "git-home") if legacy else None
     run([*git, "clone", "--quiet", "--local", "--shared", "--no-checkout",
-         "--", str(project), str(snapshot)], project)
-    run([*git, "checkout", "--quiet", "--detach", commit], snapshot)
+         "--", str(project), str(snapshot)], project, env=env)
+    run([*git, "checkout", "--quiet", "--detach", commit], snapshot, env=env)
     if (snapshot / ".gitmodules").is_file():
+        if legacy:
+            raise VerificationError("Legacy verification does not support Git submodules")
         origin = subprocess.run(["git", "remote", "get-url", "origin"], cwd=project,
                                 capture_output=True, text=True)
         if origin.returncode == 0:
@@ -136,25 +141,45 @@ def verify(project, external_isolation=False, scratch=None):
                            capture=True)).resolve():
         raise VerificationError("Pass the project repository root")
     commit = run(["git", "rev-parse", "--verify", "HEAD^{commit}"], project, capture=True)
+    legacy = run(["git", "show", f"{commit}:lean-toolchain"], project,
+                 capture=True) == legacy_comparator.TOOLCHAIN
+    if legacy and external_isolation:
+        raise VerificationError("Legacy verification requires its own Docker isolation")
     with tempfile.TemporaryDirectory(prefix="proof2lean-check-", dir=scratch or project.parent) as tmp:
-        snapshot = Path(tmp) / "source"
-        clean_checkout(project, snapshot, commit)
+        directory = Path(tmp).resolve() if legacy else Path(tmp)
+        snapshot = directory / "source"
+        clean_checkout(project, snapshot, commit, legacy=legacy)
+        if legacy:
+            for relative in ("lean-toolchain", "lake-manifest.json", TARGET_FILE):
+                path = snapshot / relative
+                if path.resolve() != path:
+                    raise VerificationError("Legacy verification inputs must be regular files in the commit")
         config, targets, digest = read_targets(snapshot)
         prefix, lake, pin = toolchain(snapshot)
-        config_path = Path(tmp) / "comparator.json"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
-        command = [str(lake), "comparator", f"--config={config_path}"]
-        if external_isolation:
-            command.append("--inadvisably-no-sandbox")
-        run(command, snapshot)
-        build_deliverable(snapshot, prefix, lake, external_isolation)
-    return {
+        config_path = directory / "comparator.json"
+        if legacy:
+            if prefix.is_relative_to(project) or prefix.is_relative_to(snapshot):
+                raise VerificationError("Legacy verification requires a toolchain outside the project")
+            config_path.write_text(json.dumps({**config, "enable_nanoda": False}), encoding="utf-8")
+            legacy_comparator.verify_legacy(snapshot, prefix, lake, config_path, run)
+        else:
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            command = [str(lake), "comparator", f"--config={config_path}"]
+            if external_isolation:
+                command.append("--inadvisably-no-sandbox")
+            run(command, snapshot)
+            build_deliverable(snapshot, prefix, lake, external_isolation)
+    evidence = {
         "schema": "proof2lean.verification.v1", "commit": commit,
         "targets": [{"id": key, "declaration": name, "verified": True} for key, name in targets],
         "target_manifest_sha256": digest, "toolchain": pin,
         "isolation": "external" if external_isolation else "lake-bwrap",
         "permitted_axioms": STANDARD_AXIOMS,
     }
+    if legacy:
+        evidence.update(isolation=legacy_comparator.ISOLATION,
+                        comparator_revision=legacy_comparator.REVISION)
+    return evidence
 
 
 def main():

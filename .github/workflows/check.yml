@@ -24,6 +24,11 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
           rm "$RUNNER_TEMP/lean.tar.zst"
           echo "$RUNNER_TEMP/lean-${release}-linux/bin" >> "$GITHUB_PATH"
+          legacy=4.24.0
+          curl --fail --location --retry 3 "https://releases.lean-lang.org/lean4/v${legacy}/lean-${legacy}-linux.tar.zst" -o "$RUNNER_TEMP/lean-legacy.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/lean-legacy.tar.zst" -C "$RUNNER_TEMP"
+          rm "$RUNNER_TEMP/lean-legacy.tar.zst"
+          echo "PROOF2LEAN_TEST_LEGACY_BIN=$RUNNER_TEMP/lean-${legacy}-linux/bin" >> "$GITHUB_ENV"
           curl --fail --location --retry 3 "https://raw.githubusercontent.com/zhenyao-sun/Proof2Game/e1eef9c6937963a39fbbdc6a9aea8523ff46b121/skills/proof2game/scripts/manuscript.py" -o "$RUNNER_TEMP/manuscript.py"
           echo "PROOF2GAME_TEST_PARSER=$RUNNER_TEMP/manuscript.py" >> "$GITHUB_ENV"
       - name: Run coordinator, intake and real Lean tests on synthetic fixtures

@@ -294,6 +294,29 @@ def check_evidence(evidence, head, ids):
         raise ProjectError("verified targets differ from the current user scope")
 
 
+def check_legacy_evidence(project, evidence):
+    from legacy_comparator import ISOLATION, REVISION, TOOLCHAIN
+    from verify_lean import STANDARD_AXIOMS, VerificationError, read_targets
+
+    pin = project / "lean-toolchain"
+    project_is_legacy = pin.is_file() and pin.read_text().strip() == TOOLCHAIN
+    if (not project_is_legacy and evidence.get("toolchain") != TOOLCHAIN
+            and evidence.get("isolation") != ISOLATION and "comparator_revision" not in evidence):
+        return
+    try:
+        _, targets, digest = read_targets(project)
+    except (OSError, ValueError, VerificationError) as exc:
+        raise ProjectError("cannot read the legacy target manifest") from exc
+    expected = [{"id": key, "declaration": name, "verified": True} for key, name in targets]
+    if (not project_is_legacy or evidence.get("toolchain") != TOOLCHAIN
+            or evidence.get("isolation") != ISOLATION
+            or evidence.get("comparator_revision") != REVISION
+            or evidence.get("permitted_axioms") != STANDARD_AXIOMS
+            or evidence.get("target_manifest_sha256") != digest
+            or evidence.get("targets") != expected):
+        raise ProjectError("legacy verification evidence does not match the pinned adapter and manifest")
+
+
 def complete(project, external_isolation=False):
     with lock(project):
         state = read_state(project)
@@ -316,6 +339,7 @@ def complete(project, external_isolation=False):
         if assignment_key(current) != assignment_key(start) or checkpoint(project, state) != head:
             raise ProjectError("project changed during verification")
         check_evidence(evidence, head, current["targets"])
+        check_legacy_evidence(project, evidence)
         from semantics import validate
         semantic_review = validate(project, head, current["targets"])
         require_running(state, now())
