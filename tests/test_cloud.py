@@ -33,7 +33,8 @@ class CloudTests(unittest.TestCase):
         self.env = "env-example"
         project.write_state(self.root, {"schema": project.SCHEMA, "cycles": [
             project.cycle(1, "first user message", project.now(), 0)],
-            "scope": [{"targets": ["private-theorem-name"]}], "verification": None})
+            "scope": [{"targets": ["private-theorem-name"], "decision": "scope confirmed",
+                       "intake": [{"outcome": "established"}]}], "verification": None})
         cloud.bind(self.root, self.env)
         self.publish("intake")
         # Keep Git identity checks intact while sending every transport to a local bare repo.
@@ -66,10 +67,11 @@ class CloudTests(unittest.TestCase):
     def args(self, task):
         return argparse.Namespace(branch=task["branch"], checkpoint=task["commit"], cycle=task["cycle"],
                                   revision=task["revision"], environment=self.env,
-                                  repository_hash=cloud.repo_digest(task["repository"]))
+                                  repository_hash=cloud.repo_digest(task["repository"]),
+                                  intake_attempt=task["intake_attempt"])
 
-    def old_worker(self):
-        worker = self.base / "worker"
+    def old_worker(self, name="worker"):
+        worker = self.base / name
         self.git(self.base, "clone", str(self.remote), str(worker))
         self.git(worker, "remote", "set-url", "origin", "git@github.com:Test-Owner/Private-Project.git")
         return worker
@@ -98,12 +100,42 @@ class CloudTests(unittest.TestCase):
         self.publish("complete")
         with self.assertRaisesRegex(project.ProjectError, "complete"):
             cloud.check(worker, self.args(task))
-        project.amend(state, argparse.Namespace(action="targets", target=["replacement"],
+        project.amend(state, argparse.Namespace(action="targets", target=["replacement"], input=None, input_root=None,
                                                  decision="user target revision"), project.now())
         project.write_state(self.root, state)
         self.publish("changed after completion")
-        with self.assertRaisesRegex(ValueError, "scope"):
+        with self.assertRaisesRegex(project.ProjectError, "intake_pending"):
             cloud.check(worker, self.args(task))
+
+    def test_cloud_assigns_intake_then_allows_lean_only_after_success(self):
+        state = project.read_state(self.root)
+        scope = state["scope"][0]
+        scope["intake"] = [{}]
+        project.write_state(self.root, state)
+        self.publish("pending mathematical assessment")
+        with self.assertRaisesRegex(project.ProjectError, "intake_pending"):
+            self.packet()
+        task = cloud.packet(self.root, "main", self.env, self.task, intake=True)
+        worker = self.old_worker()
+        self.assertEqual(cloud.check(worker, self.args(task))["status"], "intake_pending")
+        self.assertIn("Attempt to repair gaps", task["prompt"])
+        scope["intake"][0]["outcome"] = "waiting"
+        project.write_state(self.root, state)
+        self.publish("unsuccessful mathematical repair")
+        with self.assertRaisesRegex(project.ProjectError, "intake_waiting"):
+            cloud.check(worker, self.args(task))
+        with self.assertRaisesRegex(project.ProjectError, "intake_waiting"):
+            self.packet()
+        scope["intake"].append({"decision": "user supplied a repair"})
+        project.write_state(self.root, state)
+        self.publish("reopened mathematical intake")
+        with self.assertRaisesRegex(ValueError, "intake assignment has changed"):
+            cloud.check(worker, self.args(task))
+        scope["intake"][1]["outcome"] = "established"
+        project.write_state(self.root, state)
+        self.publish("complete mathematical proofs")
+        proof_task = self.packet()
+        self.assertEqual(cloud.check(self.old_worker("proof-worker"), self.args(proof_task))["status"], "running")
 
     def test_explicit_resume_does_not_reenable_an_old_assignment(self):
         task = self.packet()

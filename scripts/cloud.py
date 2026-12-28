@@ -57,7 +57,7 @@ def bound_at(root, commit, repo, environment):
         raise ValueError("selected environment differs from the committed project binding")
 
 
-def packet(root, branch, environment, assignment_file):
+def packet(root, branch, environment, assignment_file, *, intake=False):
     git(root, "check-ref-format", "--branch", branch)
     repo = identity(root)
     if git(root, "status", "--porcelain"):
@@ -72,19 +72,28 @@ def packet(root, branch, environment, assignment_file):
     blob = git(root, "rev-parse", "--verify", f"{commit}:{rel}")
     if git(root, "cat-file", "-t", blob) != "blob" or not git(root, "cat-file", "blob", blob):
         raise ValueError("assignment must be a nonempty tracked text file")
-    view = ledger.require_running(ledger.read_state(root), ledger.now())
+    require_phase = ledger.require_intake if intake else ledger.require_running
+    view = require_phase(ledger.read_state(root), ledger.now())
     tool_commit = git(TOOL, "rev-parse", "HEAD")
     if not HASH.fullmatch(tool_commit):
         raise ValueError("use a committed Proof2Lean tool checkout")
     check_args = ["--project", ".", "--branch", branch, "--environment", environment,
                   "--repository-hash", repo_digest(repo), "--checkpoint", commit,
                   "--cycle", str(view["cycle"]), "--revision", str(view["target_revision"])]
+    if intake:
+        check_args += ["--intake-attempt", str(view["intake"]["attempt"])]
+        assignment_rules = ("Assess the confirmed targets for complete, mathematically sound proofs. "
+                            "Attempt to repair gaps and return the proofs or remaining obligations to Dot. "
+                            "This assignment ends with the intake assessment. Dot controls the transition to Lean.")
+    else:
+        assignment_rules = "Follow docs/formalization.md for Lean work and verification."
     prompt = f"""Carry out only the assignment delegated by your upstream Dot in this Codex Cloud checkout.
 The repository https://github.com/zhenyao-sun/Proof2Lean at revision {tool_commit}
 is your work contract with Dot, not a skill to install or run as project manager.
-Read its docs/codex-contract.md and docs/formalization.md. From the mathematics project root,
+Read its docs/codex-contract.md. From the mathematics project root,
 run the pinned tool's scripts/cloud.py check {shlex.join(check_args)}.
 Stop on failure. After success, read the assignment with git cat-file blob {blob}.
+{assignment_rules}
 Recheck the remote assignment before new work, after interruptions, and before
 handing off results. Checkpoint privately and return evidence or concrete blockers
 to Dot. Do not launch independent Codex Cloud sessions or decide to pause or finish
@@ -92,6 +101,7 @@ the project; Dot coordinates those decisions and recovers interrupted assignment
 Honor direct user stop or scope instructions and relay them promptly to Dot."""
     return {"environment": environment, "repository": repo, "branch": branch, "commit": commit,
             "cycle": view["cycle"], "revision": view["target_revision"],
+            "intake_attempt": view["intake"]["attempt"] if intake else None,
             "prompt": prompt}
 
 
@@ -111,8 +121,13 @@ def check(root, args):
     git(root, "merge-base", "--is-ancestor", args.checkpoint, "HEAD")
     bound_at(root, tip, repo, args.environment)
     state = json.loads(git(root, "show", f"{tip}:{ledger.STATE.as_posix()}"))
-    if state.get("schema") != ledger.SCHEMA:
-        raise ValueError("unsupported remote project ledger")
+    ledger.validate_schema(state)
+    attempt = getattr(args, "intake_attempt", None)
+    if attempt is not None:
+        view = ledger.require_intake(state, ledger.now())
+        if ledger.intake_key(view) != (args.cycle, args.revision, attempt):
+            raise ValueError("queued mathematical intake assignment has changed")
+        return view
     view = ledger.require_running(state, ledger.now())
     if (view["cycle"], view["target_revision"]) != (args.cycle, args.revision):
         raise ValueError("queued task's run generation or target scope has changed")
@@ -122,11 +137,14 @@ def check(root, args):
 def dispatch(root, args):
     if not (args.supervision_ref and args.supervision_ref.strip()):
         raise ValueError("dispatch requires Dot's active follow-up and cancellation supervision reference")
-    task = packet(root, args.branch, args.environment, args.assignment_file)
+    intake = getattr(args, "intake", False)
+    task = packet(root, args.branch, args.environment, args.assignment_file, intake=intake)
     # Only Dot submits; this timeout covers the submission call, not project execution.
     # If it fires, reconcile with the host before retrying.
-    view = ledger.require_running(ledger.read_state(root), ledger.now())
-    if (view["cycle"], view["target_revision"]) != (task["cycle"], task["revision"]):
+    state = ledger.read_state(root)
+    view = ledger.require_intake(state, ledger.now()) if intake else ledger.require_running(state, ledger.now())
+    if (ledger.assignment_key(view) != (task["cycle"], task["revision"])
+            or (intake and view["intake"]["attempt"] != task["intake_attempt"])):
         raise ValueError("run generation or target scope changed before submission")
     print(json.dumps({"cycle": task["cycle"],
                       "supervision_ref": args.supervision_ref}), file=sys.stderr)
@@ -144,6 +162,7 @@ def main():
         if action != "bind":
             op.add_argument("--branch", required=True, help="pushed coordination branch")
         if action in ("packet", "dispatch"):
+            op.add_argument("--intake", action="store_true", help="assign the pending mathematical intake instead of Lean work")
             op.add_argument("--assignment-file", required=True, type=Path,
                             help="committed assignment in the private project")
         if action == "dispatch":
@@ -154,6 +173,7 @@ def main():
             op.add_argument("--checkpoint", required=True)
             op.add_argument("--cycle", required=True, type=int)
             op.add_argument("--revision", required=True, type=int)
+            op.add_argument("--intake-attempt", type=int, help="attempt number from a mathematical intake packet")
     args = parser.parse_args()
     root = args.project.resolve()
     if args.action == "dispatch":
@@ -163,7 +183,7 @@ def main():
     elif args.action == "check":
         result = check(root, args)
     else:
-        result = packet(root, args.branch, args.environment, args.assignment_file)
+        result = packet(root, args.branch, args.environment, args.assignment_file, intake=args.intake)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

@@ -30,6 +30,12 @@ class ProjectTests(unittest.TestCase):
         self.t = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
         self.cmd(self.t, "init", "--input", self.input, "--review", self.review,
                  "--target", "main", "--authorization", "message-1")
+        self.establish()
+
+    def establish(self):
+        view = self.cmd(self.t, "status")
+        return self.cmd(self.t, "assess", "--cycle", view["cycle"], "--revision", view["target_revision"],
+                        "--attempt", view["intake"]["attempt"], "--established", "--summary", "Proof checked.")
 
     def cmd(self, at, *args):
         out = io.StringIO()
@@ -56,7 +62,7 @@ class ProjectTests(unittest.TestCase):
         later = self.t + dt.timedelta(days=7)
         self.assertEqual(self.cmd(later, "guard")["cycle"], 1)
         changed = self.cmd(later, "targets", "--target", "new", "--decision", "message-2")
-        self.assertEqual(changed["status"], "running")
+        self.assertEqual(changed["status"], "intake_pending")
         self.assertEqual(changed["target_revision"], 2)
 
     def test_owner_pause_and_fresh_resume_without_mandatory_reporting(self):
@@ -83,7 +89,7 @@ class ProjectTests(unittest.TestCase):
             self.cmd(self.t, "complete")
         after = self.t + dt.timedelta(days=10)
         changed = self.cmd(after, "targets", "--target", "new", "--decision", "new target")
-        self.assertEqual(changed["status"], "running")
+        self.assertEqual(changed["status"], "intake_pending")
         self.cmd(after, "pause", "--decision", "stop-message", "--reason", "User asks to stop")
         self.cmd(after, "targets", "--clear", "--decision", "change scope")
         changed = self.cmd(after, "targets", "--target", "newer", "--decision", "add another target")
@@ -95,6 +101,20 @@ class ProjectTests(unittest.TestCase):
         p.write_state(self.repo, state)
         with self.assertRaisesRegex(p.ProjectError, "original tool pin"):
             self.cmd(self.t, "guard")
+
+    def test_v2_projects_retain_existing_work_but_new_targets_need_intake(self):
+        state = p.read_state(self.repo)
+        state["schema"] = p.LEGACY_SCHEMA
+        del state["scope"][0]["intake"]
+        del state["additional_inputs"]
+        p.write_state(self.repo, state)
+        self.assertEqual(self.cmd(self.t, "guard")["status"], "running")
+        changed = self.cmd(self.t, "targets", "--target", "main", "--target", "new", "--decision", "message-2")
+        self.assertEqual(changed["status"], "intake_pending")
+        upgraded = p.read_state(self.repo)
+        self.assertEqual(upgraded["schema"], p.SCHEMA)
+        self.assertEqual(upgraded["input"], state["input"])
+        self.assertEqual(upgraded["review"], state["review"])
 
     def test_snapshot_and_validation(self):
         state = p.read_state(self.repo)
@@ -137,7 +157,7 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(self.cmd(self.t, "complete")["status"], "complete")
             self.assertEqual(p.read_state(self.repo)["verification"]["evidence"]["commit"], head)
             changed = self.cmd(self.t, "targets", "--target", "new", "--decision", "message-2")
-            self.assertEqual(changed["status"], "running")
+            self.assertEqual(changed["status"], "intake_pending")
             self.assertEqual(len(p.read_state(self.repo)["previous_verifications"]), 1)
 
     def test_real_subprocess_observes_owner_pause(self):
@@ -158,6 +178,65 @@ class ProjectTests(unittest.TestCase):
             finally:
                 if proc.poll() is None:
                     proc.terminate()
+
+
+class ResearchIntakeCLITests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "private"
+        self.root.mkdir()
+        self.note = self.root.parent / "arithmetic.notes"
+        self.note.write_text("Claim: 0+n=n for every natural n. Induct on n. Base case is 0=0. Fill successor case.")
+        self.init_args = ("init", "--input", self.note, "--target", "addition", "--confirmation", "scope-confirmed")
+
+    def cli(self, *args, error=None):
+        result = subprocess.run([sys.executable, str(SCRIPTS / "project.py"), "--project", str(self.root),
+                                 *map(str, args)], capture_output=True, text=True)
+        if error:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_note_and_explicit_confirmation_are_required(self):
+        self.cli("init", *self.init_args[3:], error="--input")
+        self.cli(*self.init_args[:-2], error="--confirmation")
+        self.note.write_text("")
+        self.cli(*self.init_args, error="nonempty file")
+        self.assertFalse((self.root / p.STATE).exists())
+
+    def test_informal_note_with_repaired_gap_opens_lean_without_second_confirmation(self):
+        view = self.cli(*self.init_args)
+        self.assertEqual(view["status"], "intake_pending")
+        self.assertIsNone(p.read_state(self.root)["review"])
+        self.cli("guard", error="intake_pending")
+        self.cli("run", "--", sys.executable, "-c", "raise RuntimeError()", error="intake_pending")
+        result = self.cli("assess", "--cycle", 1, "--revision", 1, "--attempt", 1, "--established",
+                          "--summary", "Successor repair: 0+(n+1)=(0+n)+1=n+1 by recursion and induction.")
+        self.assertEqual(result["status"], "running")
+        self.assertEqual(self.cli("guard")["status"], "running")
+
+    def test_failed_repair_waits_and_stale_assessment_cannot_reopen_work(self):
+        self.cli(*self.init_args)
+        assess = ("assess", "--cycle", 1, "--revision", 1, "--attempt", 1,
+                  "--summary", "The proposed induction lacks the needed recursion rule.")
+        view = self.cli(*assess, "--obligation", "Establish the recursion identity in the stated model.")
+        self.assertEqual(view["status"], "intake_waiting")
+        self.assertEqual(view["intake"]["obligations"], ["Establish the recursion identity in the stated model."])
+        self.cli("complete", error="intake_waiting")
+        self.cli(*assess, "--established", error="intake_waiting")
+        self.cli("resume", "--authorization", "new", error="explicit user pause")
+        self.cli("retry-intake", "--decision", "scope-confirmed", error="fresh user decision")
+        supplement = self.root.parent / "recursion.md"
+        supplement.write_text("Addition recurses on the second argument.")
+        retry = self.cli("retry-intake", "--decision", "user-provided-recursion", "--input", supplement)
+        self.assertEqual(retry["intake"]["attempt"], 2)
+        self.cli(*assess, "--established", error="assignment changed")
+        state = p.read_state(self.root)
+        self.assertEqual(state["scope"][0]["intake"][0]["outcome"], "waiting")
+        self.assertEqual((self.root / state["additional_inputs"][0]["path"]).read_bytes(), supplement.read_bytes())
 
 
 if __name__ == "__main__":

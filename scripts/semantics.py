@@ -9,6 +9,7 @@ from pathlib import Path
 REVIEW = ".proof2lean/review.json"
 MANIFEST = ".proof2lean/targets.json"
 LEDGER = ".proof2lean/project.json"
+REVIEWED_LEDGER_FIELDS = ("input", "additional_inputs", "review", "scope")
 
 
 def git(project, *args):
@@ -34,8 +35,8 @@ def validate(project: Path, commit: str, target_ids: list[str]) -> list[dict]:
         raise ValueError("project files changed after semantic review: " + changed)
     ledger = read_at(project, commit, LEDGER)
     previous = read_at(project, baseline, LEDGER)
-    for key in ("input", "review", "scope"):
-        if ledger[key] != previous[key]:
+    for key in REVIEWED_LEDGER_FIELDS:
+        if ledger.get(key) != previous.get(key):
             raise ValueError("source or target scope changed after semantic review")
     manifest = read_at(project, commit, MANIFEST)
     declarations = {item["id"]: item["declaration"] for item in manifest["targets"]}

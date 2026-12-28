@@ -9,7 +9,6 @@ import hashlib
 import json
 import math
 import os
-import re
 from pathlib import Path
 import signal
 import subprocess
@@ -18,7 +17,8 @@ import tempfile
 
 
 STATE = Path(".proof2lean/project.json")
-SCHEMA = "proof2lean.project.v2"
+SCHEMA = "proof2lean.project.v3"
+LEGACY_SCHEMA = "proof2lean.project.v2"
 
 
 class ProjectError(Exception):
@@ -78,9 +78,13 @@ def read_state(project):
     if not path.is_file():
         raise ProjectError("initialize the project first")
     state = json.loads(path.read_text(encoding="utf-8"))
-    if state["schema"] != SCHEMA:
-        raise ProjectError("unsupported project ledger; keep its original tool pin unless Dot explicitly migrates it")
+    validate_schema(state)
     return state
+
+
+def validate_schema(state):
+    if state.get("schema") not in {SCHEMA, LEGACY_SCHEMA}:
+        raise ProjectError("unsupported project ledger; keep its original tool pin unless Dot explicitly migrates it")
 
 
 def write_state(project, state):
@@ -110,16 +114,27 @@ def cycle(number, authorization, start, baseline):
 
 def status(state, at):
     current = state["cycles"][-1]
+    scope = state["scope"][-1]
+    attempts = scope["intake"] if state["schema"] == SCHEMA else []
+    intake = {"attempt": len(attempts), **attempts[-1]} if attempts else None
     if state.get("verification") is not None:
         phase = "complete"
     elif current["pause"] is not None:
         phase = "paused"
-    elif not state["scope"][-1]["targets"]:
+    elif not scope["targets"]:
         phase = "no_targets"
+    elif state["schema"] == SCHEMA and not intake:
+        raise ProjectError("missing mathematical intake for current targets")
+    elif intake and "outcome" not in intake:
+        phase = "intake_pending"
+    elif intake and intake["outcome"] == "waiting":
+        phase = "intake_waiting"
+    elif intake and intake["outcome"] != "established":
+        raise ProjectError("invalid mathematical intake outcome")
     else:
         phase = "running"
     return {"status": phase, "cycle": current["number"],
-            "target_revision": len(state["scope"]), "targets": state["scope"][-1]["targets"],
+            "target_revision": len(state["scope"]), "targets": scope["targets"], "intake": intake,
             "pause": current["pause"], "report": current["report"], "blocker": current["blocker"]}
 
 
@@ -130,6 +145,25 @@ def require_running(state, at):
     return view
 
 
+def require_intake(state, at):
+    view = status(state, at)
+    if view["status"] != "intake_pending":
+        raise ProjectError(f'mathematical intake is not pending ({view["status"]})')
+    return view
+
+
+def research_sources(project, args):
+    paths = args.input or []
+    if any(not path.is_file() or not path.stat().st_size for path in paths):
+        raise ProjectError("Each research note must be a nonempty file")
+    if args.input_root:
+        import input_snapshot
+        if len(paths) != 1:
+            raise ProjectError("Supply one entry file for --input-root; include all its research notes in the directory")
+        return [input_snapshot.freeze(project, args.input_root, paths[0])]
+    return [snapshot(project, path) for path in paths]
+
+
 def init(project, args, at):
     if (project / STATE).exists():
         raise ProjectError("project already initialized")
@@ -137,26 +171,18 @@ def init(project, args, at):
         import intake_proof2game
         with tempfile.TemporaryDirectory(prefix="proof2lean-reviewed-") as tmp:
             upstream = intake_proof2game.intake(args.task, args.parser, Path(tmp) / "snapshot")
-            args.input = Path(upstream["script"])
-            args.input_root = args.input.parent
+            if not set(args.target) <= {row["id"] for row in upstream["targets"]}:
+                raise ProjectError("Confirmed target IDs must appear in the reviewed handoff; use init for other notes or targets")
+            args.input = [Path(upstream["script"])]
+            args.input_root = args.input[0].parent
             args.review = Path(upstream["approval"])
-            args.target = [row["id"] for row in upstream["targets"]]
             return initialize(project, args, at, upstream)
     return initialize(project, args, at)
 
 
 def initialize(project, args, at, upstream=None):
     ids = target_ids(args.target)
-    if args.input_root:
-        import input_snapshot
-        source = input_snapshot.freeze(project, args.input_root, args.input)
-    else:
-        if args.input.suffix.lower() == ".tex" and re.search(
-            rb"\\(?:MScomponent|MSstatement|input|include|includegraphics|bibliography|addbibresource)\b",
-            args.input.read_bytes(),
-        ):
-            raise ProjectError("Supply --input-root with the complete multi-file script")
-        source = snapshot(project, args.input)
+    source, *additional = research_sources(project, args)
     if upstream:
         import intake_proof2game
         # Bind the content actually copied even if the source changed during intake.
@@ -178,22 +204,55 @@ def initialize(project, args, at, upstream=None):
         args.review = project / source["root"] / args.review.name
     if args.review:
         review = snapshot(project, args.review)
-    else:
+    elif args.review_ref:
         review = {"reference": args.review_ref}
-    return {"schema": SCHEMA, "input": source, "review": review,
-            "scope": [{"at": timestamp(at), "decision": args.authorization, "targets": ids}],
+    else:
+        review = None
+    return {"schema": SCHEMA, "input": source, "additional_inputs": additional, "review": review,
+            "scope": [{"at": timestamp(at), "decision": args.authorization, "targets": ids, "intake": [{}]}],
             "cycles": [cycle(1, args.authorization, at, 0)], "verification": None}
 
 
-def amend(state, args, at):
+def amend(state, args, at, project=None):
     view = status(state, at)
     current = state["cycles"][-1]
     if args.action == "targets":
         ids = target_ids(args.target or [])
-        state["scope"].append({"at": timestamp(at), "decision": args.decision, "targets": ids})
+        extra = research_sources(project, args)
+        previous = state["scope"][-1]
+        if not ids:
+            intake = []
+        elif set(ids) <= set(previous["targets"]) and not extra:
+            intake = [attempt.copy() for attempt in previous.get("intake", [])]
+            if not intake:
+                intake = [{"outcome": "established", "summary": "Carried from the existing project"}]
+            if set(ids) != set(previous["targets"]) and intake[-1].get("outcome") != "established":
+                intake = [{}]
+        else:
+            intake = [{}]
+        state.setdefault("additional_inputs", []).extend(extra)
+        state["schema"] = SCHEMA
+        state["scope"].append({"at": timestamp(at), "decision": args.decision, "targets": ids, "intake": intake})
         if state["verification"]:
             state.setdefault("previous_verifications", []).append(state["verification"])
             state["verification"] = None
+        return
+    if args.action == "assess":
+        require_intake(state, at)
+        if intake_key(view) != (args.cycle, args.revision, args.attempt):
+            raise ProjectError("mathematical intake assignment changed before recording the assessment")
+        state["scope"][-1]["intake"][-1].update(
+            at=timestamp(at), outcome="established" if args.established else "waiting",
+            summary=args.summary, obligations=args.obligation or [])
+        return
+    if args.action == "retry-intake":
+        if view["status"] != "intake_waiting":
+            raise ProjectError("retry requires mathematical intake waiting for a user decision")
+        attempts = state["scope"][-1]["intake"]
+        if args.decision in {state["scope"][-1]["decision"], *(item.get("decision") for item in attempts)}:
+            raise ProjectError("retry requires a fresh user decision reference")
+        state.setdefault("additional_inputs", []).extend(research_sources(project, args))
+        attempts.append({"decision": args.decision})
         return
     if args.action == "blocker":
         require_running(state, at)
@@ -201,7 +260,7 @@ def amend(state, args, at):
                               "target_revision": view["target_revision"]}
         return
     if args.action == "pause":
-        if view["status"] not in {"running", "no_targets"}:
+        if view["status"] not in {"running", "no_targets", "intake_pending", "intake_waiting"}:
             raise ProjectError("pause requires an active project")
         current["pause"] = {"kind": "paused", "at": timestamp(at),
                             "decision": args.decision, "reason": args.reason}
@@ -227,6 +286,10 @@ def amend(state, args, at):
 
 def assignment_key(view):
     return view["cycle"], view["target_revision"]
+
+
+def intake_key(view):
+    return (*assignment_key(view), view["intake"]["attempt"])
 
 
 def run_authorized(project, command, output=None, expected=None):
@@ -263,12 +326,12 @@ def git(project, *args):
 def checkpoint(project, state):
     if Path(git(project, "rev-parse", "--show-toplevel")).resolve() != project:
         raise ProjectError("project directory must be the Git repository root")
-    if "tree_sha256" in state["input"]:
-        import input_snapshot
-        input_snapshot.check(project, state["input"])
-    for source in (state["input"], state["review"]):
-        if "path" not in source:
+    for source in [state["input"], *state.get("additional_inputs", []), state.get("review")]:
+        if not source or "path" not in source:
             continue
+        if "tree_sha256" in source:
+            import input_snapshot
+            input_snapshot.check(project, source)
         digest = hashlib.sha256((project / source["path"]).read_bytes()).hexdigest()
         if digest != source["sha256"]:
             raise ProjectError("sealed input or review document changed")
@@ -329,20 +392,30 @@ def parser():
     base = argparse.ArgumentParser(description=__doc__)
     base.add_argument("--project", type=Path, default=Path.cwd(), help="private project checkout")
     actions = base.add_subparsers(dest="action", required=True)
-    start = actions.add_parser("init", help="start from a mathematically reviewed Proof2Game script")
-    start.add_argument("--input", type=Path, required=True)
-    start.add_argument("--input-root", type=Path, help="directory containing the entire verified assembly")
-    review = start.add_mutually_exclusive_group(required=True)
-    review.add_argument("--review", type=Path, help="verified upstream approval document")
-    review.add_argument("--review-ref", type=nonempty, help="stable reference to checked upstream approval")
-    start.add_argument("--target", action="append", type=nonempty, required=True)
-    start.add_argument("--authorization", type=nonempty, required=True, help="user's initiating request reference")
-    upstream = actions.add_parser("init-proof2game", help="validate and import a component-reviewed or final v0.12.1 Proof2Game task")
+    start = actions.add_parser("init", help="record confirmed targets and research notes for mathematical intake")
+    research_arguments(start, required=True)
+    review = start.add_mutually_exclusive_group()
+    review.add_argument("--review", type=Path, help="optional upstream review document")
+    review.add_argument("--review-ref", type=nonempty, help="optional reference to upstream evidence")
+    upstream = actions.add_parser("init-proof2game", help="import optional checked review evidence from a v0.12.1 task")
     upstream.add_argument("--task", type=Path, required=True, help="upstream target-version directory")
     upstream.add_argument("--parser", type=Path, required=True, help="official v0.12.1 manuscript.py")
-    upstream.add_argument("--authorization", type=nonempty, required=True)
+    for op in (start, upstream):
+        op.add_argument("--target", action="append", type=nonempty, required=True, help="user-confirmed target ID")
+        op.add_argument("--confirmation", "--authorization", dest="authorization", type=nonempty, required=True,
+                        help="reference to the user's explicit confirmation of these targets")
     actions.add_parser("status")
-    actions.add_parser("guard", help="exit nonzero if work is paused or complete")
+    actions.add_parser("guard", help="exit nonzero unless Lean formalization can proceed")
+    assess = actions.add_parser("assess", help="record the assigned agent's mathematical intake result")
+    for field in ("cycle", "revision", "attempt"):
+        assess.add_argument(f"--{field}", type=int, required=True)
+    assess.add_argument("--summary", type=nonempty, required=True, help="proof assessment and any repair attempted")
+    outcome = assess.add_mutually_exclusive_group(required=True)
+    outcome.add_argument("--established", action="store_true", help="complete, sound proofs for all confirmed targets")
+    outcome.add_argument("--obligation", action="append", type=nonempty, help="remaining gap after repair; repeat as needed")
+    retry = actions.add_parser("retry-intake", help="reopen mathematical intake after a user decision")
+    retry.add_argument("--decision", type=nonempty, required=True, help="fresh user decision to retry")
+    research_arguments(retry)
     run = actions.add_parser("run", help="execute locally while the project and assignment remain active")
     run.add_argument("command", nargs=argparse.REMAINDER)
     report = actions.add_parser("report")
@@ -360,10 +433,16 @@ def parser():
     selection.add_argument("--target", action="append", type=nonempty)
     selection.add_argument("--clear", action="store_true", help="user removed every target")
     targets.add_argument("--decision", type=nonempty, required=True, help="user scope decision text or stable reference")
+    research_arguments(targets)
     finish = actions.add_parser("complete", help="invoke clean Lean verification and seal its evidence")
     finish.add_argument("--external-isolation", action="store_true",
                         help="audit only inside an already-isolated credential-free runner")
     return base
+
+
+def research_arguments(op, *, required=False):
+    op.add_argument("--input", action="append", type=Path, required=required, help="research note file; repeat as needed")
+    op.add_argument("--input-root", type=Path, help="dedicated directory containing a multi-file research bundle")
 
 
 def main(argv=None):
@@ -388,7 +467,7 @@ def main(argv=None):
                 if args.action == "guard":
                     require_running(state, at)
                 elif args.action != "status":
-                    amend(state, args, at)
+                    amend(state, args, at, project)
                     write_state(project, state)
             result = status(state, at)
     print(json.dumps(result, ensure_ascii=False, indent=2))
