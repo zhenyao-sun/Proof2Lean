@@ -1,4 +1,4 @@
-"""Freeze a multi-file Proof2Game handoff and check its committed contents."""
+"""Freeze a multi-file research bundle and check its committed contents."""
 
 import hashlib
 import json
@@ -34,7 +34,7 @@ def freeze(project, source_root, main):
         raise ValueError('Stage the handoff in a dedicated directory containing the entry file')
     entries = files(root)
     if main.relative_to(root).as_posix() not in entries:
-        raise ValueError('The entry script must be a regular file inside the input directory')
+        raise ValueError('The entry file must be a regular file inside the input directory')
     digest = tree_digest(entries)
     dest.mkdir(parents=True, exist_ok=True)
     bundle = dest / f'tree-{digest}'

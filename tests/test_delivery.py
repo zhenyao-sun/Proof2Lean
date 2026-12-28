@@ -26,10 +26,11 @@ class DeliveryTests(unittest.TestCase):
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "user.name", "Release Test")
         self.git("remote", "add", "origin", "https://github.com/example/private-math.git")
-        script = base / "script.tex"
-        script.write_text("Synthetic software test of natural number addition.")
-        self.cmd("init", "--input", str(script), "--review-ref", "test-fixture-record",
-                 "--target", "add_zero", "--authorization", "synthetic-test-start")
+        note = base / "arithmetic.md"
+        note.write_text("For all natural n, n + 0 = n, by the base clause of recursion on the second addend.")
+        self.cmd("init", "--input", str(note), "--target", "add_zero", "--confirmation", "synthetic-scope-confirmation")
+        self.cmd("assess", "--cycle", "1", "--revision", "1", "--attempt", "1", "--established",
+                 "--summary", "The base clause directly proves the target for arbitrary n.")
         self.commit("Commit synthetic source and reviewed scope")
         self.reviewed = self.git("rev-parse", "HEAD")
         self.review_path = self.project / ".proof2lean/review.json"

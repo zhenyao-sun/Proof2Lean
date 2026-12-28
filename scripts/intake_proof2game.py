@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read a Proof2Game v0.12.1 reviewed task and identify its confirmed target statements."""
+"""Check optional Idea2Proof (Proof2Game v0.12.1) review evidence and list its upstream targets."""
 
 import argparse
 import hashlib
@@ -52,7 +52,7 @@ def inspect_script(parser, script, targets=None):
 
 def reviewed_working_snapshot(task, parser, state, output=None):
     if state.get("withdrawal"):
-        raise ValueError("A withdrawn Proof2Game task is not input")
+        raise ValueError("A withdrawn Proof2Game task has no current review evidence to import")
     if not isinstance(state.get("revision"), int) or state["revision"] < 0:
         raise ValueError("Expected a recorded upstream ledger revision")
     ids = [row["id"] for row in state["scope"]["targets"]]
@@ -171,7 +171,7 @@ def main():
     try:
         result = intake(args.task, args.parser, args.snapshot_output)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        cli.exit(1, f"Intake failed: {exc}\n")
+        cli.exit(1, f"Upstream evidence check failed: {exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

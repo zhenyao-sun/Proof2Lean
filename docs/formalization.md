@@ -1,6 +1,6 @@
 # Formalizing the active targets
 
-A Cloud worker receives a private project repository, a specific commit or branch, a target or subproblem, and the current project run generation and scope revision. Retrieve the script, scope, progress and user instructions from that project. Read the target's own component and all applicable conventions. A theorem's short ledger description can omit inherited assumptions or notation. Dot manages the project and integrates results across sessions. See the [Codex work contract](codex-contract.md) for the worker boundary. [Dot operations](dot.md)
+A Cloud worker receives a private project repository, a specific commit or branch, a target or subproblem, and the current project run generation and scope revision. After the mathematical intake has passed, retrieve the notes, intake assessment, scope, progress and user instructions from that project. Read the source of the confirmed statement and all applicable conventions. A theorem's short ledger description can omit inherited assumptions or notation. Dot manages the project and integrates results across sessions. See the [Codex work contract](codex-contract.md) for the worker boundary. [Dot operations](dot.md)
 
 ## From a statement to Lean
 
@@ -8,7 +8,7 @@ For each current target, identify its mathematical assertion in the user's lates
 
 Choose any sound proof route. Search pinned formal libraries and other repositories for reusable results, including existing proofs of the target. Check the hypotheses at the intended specialization, particularly typeclass instances and implicit arguments. Respect the terms of licenses when reusing code. For missing results, choose an alternate route or develop the needed Lean mathematics. Temporary assumptions can support exploration. Remove all unresolved dependencies of the delivered theorems.
 
-A formulation may adjust technical hypotheses, representations, endpoints or secondary conclusions if it retains the main contribution. Record material differences in terms a mathematician can compare against the script. Assess the mathematical effect of each change. In an endpoint theorem, deleting the endpoint can remove the whole contribution. Check custom predicates and hidden assumptions as well as the printed theorem. A new hypothesis that supplies the difficult implication cannot count as completion. Dot makes these judgments autonomously. A substantive replacement or withdrawal of a user's target is a user decision.
+A formulation may adjust technical hypotheses, representations, endpoints or secondary conclusions if it retains the main contribution. Record material differences in terms a mathematician can compare against the confirmed research target. Assess the mathematical effect of each change. In an endpoint theorem, deleting the endpoint can remove the whole contribution. Check custom predicates and hidden assumptions as well as the printed theorem. A new hypothesis that supplies the difficult implication cannot count as completion. Dot makes these judgments autonomously. A substantive replacement or withdrawal of a user's target is a user decision.
 
 ## Handoff between sessions
 
@@ -20,7 +20,7 @@ Commit the reproducible inputs, including the chosen `lean-toolchain`, Lake conf
 
 Expose one reviewed Lean declaration for each target ID. Keep its precise expected statement separately so the checker can compare the declaration with the intended proposition. Make all files available to a fresh checkout. Use the package's verifier instructions to prepare the target manifest. An ordinary successful `lake build` is a development check; Lean also accepts `sorry` and permits declarations of extra axioms. The final audit checks the target and the axioms on which its proof transitively depends. Standard Lean foundations permitted here are `propext`, `Classical.choice` and `Quot.sound`. [Lean proof validation](https://lean-lang.org/doc/reference/latest/ValidatingProofs/)
 
-Use a separately buildable challenge module and solution module. Each declares the reviewed theorem under exactly the same Lean name and type. Build the solution as the project’s default target. Keep the challenge independent of the solution. Its placeholder represents the expected statement for the comparator and must never occur in the delivered proof’s dependencies. The private manifest names the modules and maps upstream target IDs to fully qualified Lean declarations. An example is shown below.
+Use a separately buildable challenge module and solution module. Each declares the reviewed theorem under exactly the same Lean name and type. Build the solution as the project’s default target. Keep the challenge independent of the solution. Its placeholder represents the expected statement for the comparator and must never occur in the delivered proof’s dependencies. The private manifest names the modules and maps confirmed target IDs to fully qualified Lean declarations. An example is shown below.
 
 ```json
 {

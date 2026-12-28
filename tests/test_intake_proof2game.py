@@ -153,7 +153,7 @@ class Proof2GameIntakeTests(unittest.TestCase):
         self.working_snapshot(intake.inspect_script(self.parser, self.main, ["claim"]))
         (self.task / "unrelated-private-note.txt").write_text("not part of the assembly")
         repo, ledger = self.start_project("init-proof2game", "--task", self.task, "--parser", self.parser,
-                                          "--authorization", "start request-1")
+                                          "--target", "claim", "--confirmation", "scope confirmation-1")
         receipt = json.loads((repo / ledger["review"]["path"]).read_text())
         self.assertEqual(receipt["schema"], "proof2lean.component-review-intake.v1")
         self.assertEqual(receipt["upstream_revision"], 17)
@@ -172,7 +172,9 @@ class Proof2GameIntakeTests(unittest.TestCase):
         cli = [sys.executable, str(SCRIPTS / "project.py"), "--project", str(repo), *map(str, args)]
         run = subprocess.run(cli, capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(json.loads(run.stdout)["targets"], ["claim"])
+        view = json.loads(run.stdout)
+        self.assertEqual(view["targets"], ["claim"])
+        self.assertEqual(view["status"], "intake_pending")
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                         "commit", "-qm", "freeze verified input"], cwd=repo, check=True)
@@ -183,8 +185,8 @@ class Proof2GameIntakeTests(unittest.TestCase):
 
     def test_legacy_bundle_is_stored_privately_and_tampering_is_rejected(self):
         repo, ledger = self.start_project("init", "--input", self.main, "--input-root", self.sealed,
-                                          "--review-ref", "upstream message-1", "--target", "claim",
-                                          "--authorization", "start request-1")
+                                          "--target", "claim", "--confirmation", "scope confirmation-1")
+        self.assertIsNone(ledger["review"])
         component = repo / ledger["input"]["root"] / "claim.tex"
         self.assertEqual(component.read_bytes(), (self.sealed / "claim.tex").read_bytes())
         component.write_text("All natural numbers equal zero.")
@@ -195,7 +197,7 @@ class Proof2GameIntakeTests(unittest.TestCase):
     def test_real_intake_starts_project_with_sealed_provenance_and_complete_sources(self):
         self.seal(intake.inspect_script(self.parser, self.main))
         repo, ledger = self.start_project("init-proof2game", "--task", self.task, "--parser", self.parser,
-                                          "--authorization", "start request-1")
+                                          "--target", "claim", "--confirmation", "scope confirmation-1")
         self.assertEqual(ledger["input"]["proof2game"]["snapshot_digest"], self.approval["snapshot_digest"])
         self.assertEqual(ledger["input"]["proof2game"]["targets"][0]["component"], "claim.tex")
         self.assertEqual((repo / ledger["input"]["root"] / "proof.tex").read_text(), "Equality is reflexive.")

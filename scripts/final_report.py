@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from semantics import LEDGER, git, read_at, validate
+from semantics import LEDGER, REVIEWED_LEDGER_FIELDS, git, read_at, validate
 
 
 def repository_name(remote):
@@ -35,8 +35,10 @@ def render(project):
     if changed:
         raise ValueError("project files changed since verification")
     scope = ledger["scope"]
-    if verified["scope_revision"] != len(scope) or read_at(project, commit, LEDGER)["scope"] != scope:
-        raise ValueError("current targets differ from the verified scope")
+    audited = read_at(project, commit, LEDGER)
+    if (verified["scope_revision"] != len(scope)
+            or any(ledger.get(key) != audited.get(key) for key in REVIEWED_LEDGER_FIELDS)):
+        raise ValueError("current research input or targets differ from the verified project")
     rows = validate(project, commit, scope[-1]["targets"])
     checks = {(r["id"], r["declaration"]) for r in evidence["targets"] if r["verified"] is True}
     if checks != {(r["id"], r["declaration"]) for r in rows}:
